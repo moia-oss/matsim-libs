@@ -55,6 +55,13 @@ public class RunKelheim {
     public static final String NETWORK_FILE =  "";
     public static final String OUTPUT_PATH =   "";
 
+    /**
+     * Runs the Kelheim flex transit / DRT scenario.
+     * <p>
+     * Without {@code --config}, the config is built in code as before. With {@code --config}, an existing config (e.g.
+     * the {@code output_config.xml} of an earlier run) is loaded instead, so that a run can be repeated with exactly
+     * its parameters. Input and output paths can be overridden in both cases.
+     */
     public static void main(String[] args) throws CommandLine.ConfigurationException, FactoryException {
 
         CommandLine cmd = new CommandLine.Builder(args).allowOptions(
@@ -84,15 +91,69 @@ public class RunKelheim {
                 "wait-time-factor",
                 //repeated insertion stuff
                 "use-repeated-selective-insertion",
-                "insertion-retry-count"
+                "insertion-retry-count",
+                // options read below
+                "rebalancing-alpha",
+                "rebalancing-beta",
+                "rebalancing-type",
+                "beeline-distance-scaling-factor",
+                // config and paths
+                "config",
+                "network",
+                "plans",
+                "transit-stops",
+                "vehicles",
+                "output",
+                // flex transit switches
+                "flex-transit",
+                "prebooking",
+                "allow-on-demand",
+                "enforce-max-wait",
+                "mixed"
         ).build();
 
-        // Check if input path were supplied
-        double maxWalkDistance = Double.parseDouble(cmd.getOption("max-walk-distance").orElse("1000")); // in meters
-        double rebalancingAlpha = Double.parseDouble(cmd.getOption("rebalancing-alpha").orElse("0.3"));
-        double rebalancingBeta = Double.parseDouble(cmd.getOption("rebalancing-beta").orElse("0.3"));
-        String rebalancingType = cmd.getOption("rebalancing-type").orElse("EstimatedDemand");
-        double beelineDistanceScalingFactor = Double.parseDouble(cmd.getOption("beeline-distance-scaling-factor").orElse("1.0"));
+        boolean flexTransit = booleanOption(cmd, "flex-transit", FLEX_TRANSIT);
+        boolean prebooking = booleanOption(cmd, "prebooking", PREBOOKING);
+        boolean allowOnDemand = booleanOption(cmd, "allow-on-demand", ALLOW_ON_DEMAND);
+        boolean enforceMaxWait = booleanOption(cmd, "enforce-max-wait", ENFORCE_MAX_WAIT);
+        boolean mixed = booleanOption(cmd, "mixed", MIXED);
+
+        final Config config;
+        if (cmd.hasOption("config")) {
+            config = ConfigUtils.loadConfig(cmd.getOptionStrict("config"),
+                    new MultiModeDrtConfigGroup(DrtWithExtensionsConfigGroup::new), new DvrpConfigGroup());
+        } else {
+            double maxWalkDistance = Double.parseDouble(cmd.getOption("max-walk-distance").orElse("1000")); // in meters
+            double rebalancingAlpha = Double.parseDouble(cmd.getOption("rebalancing-alpha").orElse("0.3"));
+            double rebalancingBeta = Double.parseDouble(cmd.getOption("rebalancing-beta").orElse("0.3"));
+            String rebalancingType = cmd.getOption("rebalancing-type").orElse("EstimatedDemand");
+            double beelineDistanceScalingFactor = Double.parseDouble(cmd.getOption("beeline-distance-scaling-factor").orElse("1.0"));
+            config = createConfig(flexTransit, maxWalkDistance, rebalancingAlpha, rebalancingBeta, rebalancingType,
+                    beelineDistanceScalingFactor);
+        }
+
+        DrtConfigGroup drtConfigGroup = DrtConfigGroup.getSingleModeDrtConfig(config);
+        cmd.getOption("network").ifPresent(config.network()::setInputFile);
+        cmd.getOption("plans").ifPresent(config.plans()::setInputFile);
+        cmd.getOption("vehicles").ifPresent(config.vehicles()::setVehiclesFile);
+        cmd.getOption("transit-stops").ifPresent(drtConfigGroup::setTransitStopFile);
+        cmd.getOption("output").ifPresent(config.controller()::setOutputDirectory);
+
+        final Controler controller = DrtControlerCreator.createControler(config, false);
+        configureFlexTransit(controller, drtConfigGroup, flexTransit, prebooking, allowOnDemand, enforceMaxWait, mixed);
+        controller.run();
+    }
+
+    private static boolean booleanOption(CommandLine cmd, String name, boolean defaultValue) {
+        return Boolean.parseBoolean(cmd.getOption(name).orElse(String.valueOf(defaultValue)));
+    }
+
+    /**
+     * The config of the ABMTrans 2026 runs, built in code (input paths are left empty).
+     */
+    public static Config createConfig(boolean flexTransit, double maxWalkDistance, double rebalancingAlpha,
+                                      double rebalancingBeta, String rebalancingType,
+                                      double beelineDistanceScalingFactor) {
 
         MultiModeDrtConfigGroup multiModeDrtConfigGroup = new MultiModeDrtConfigGroup(DrtWithExtensionsConfigGroup::new);
 
@@ -141,17 +202,17 @@ public class RunKelheim {
 
         DrtOptimizationConstraintsParams params = drtConfigGroup.addOrGetDrtOptimizationConstraintsParams();
         DrtOptimizationConstraintsSetImpl constraintsSet = params.addOrGetDefaultDrtOptimizationConstraintsSet();
-        //constraintsSet.setMaxWaitTime(FLEX_TRANSIT ? 3600 : 900);
+        //constraintsSet.setMaxWaitTime(flexTransit ? 3600 : 900);
         constraintsSet.setMaxWaitTime(60 * 60);
-        constraintsSet.setMaxTravelTimeBeta(FLEX_TRANSIT ? 9999999 : 10 * 60);
-        constraintsSet.setMaxDetourBeta(FLEX_TRANSIT ? 9999999 : 10 * 60);
-        constraintsSet.setMaxDetourAlpha(FLEX_TRANSIT ? 9999999 : 1.5);
-        constraintsSet.setMaxTravelTimeAlpha(FLEX_TRANSIT ? 9999999 : 1.5);
-        constraintsSet.setMaxAbsoluteDetour(FLEX_TRANSIT ? 9999999 : 30 * 60);
+        constraintsSet.setMaxTravelTimeBeta(flexTransit ? 9999999 : 10 * 60);
+        constraintsSet.setMaxDetourBeta(flexTransit ? 9999999 : 10 * 60);
+        constraintsSet.setMaxDetourAlpha(flexTransit ? 9999999 : 1.5);
+        constraintsSet.setMaxTravelTimeAlpha(flexTransit ? 9999999 : 1.5);
+        constraintsSet.setMaxAbsoluteDetour(flexTransit ? 9999999 : 30 * 60);
         constraintsSet.setMinimumAllowedDetour(10 * 60);
         constraintsSet.setMaxWalkDistance(maxWalkDistance);
         constraintsSet.setMaxAllowedPickupDelay(5 * 60);
-        //constraintsSet.setRejectRequestIfMaxWaitOrTravelTimeViolated(!FLEX_TRANSIT);
+        //constraintsSet.setRejectRequestIfMaxWaitOrTravelTimeViolated(!flexTransit);
         constraintsSet.setRejectRequestIfMaxWaitOrTravelTimeViolated(true);
 
         //constraintsSet.setRejectRequestIfMaxWaitOrTravelTimeViolated(tr);
@@ -242,23 +303,27 @@ public class RunKelheim {
         stratSets.setStrategyName(DefaultPlanStrategiesModule.DefaultSelector.KeepLastSelected);
         config.replanning().addStrategySettings(stratSets);
 
-        config.controller().setLastIteration(FLEX_TRANSIT ? 0: 1);
+        config.controller().setLastIteration(flexTransit ? 0: 1);
         config.controller().setWriteEventsInterval(1);
 
         config.controller().setOverwriteFileSetting(OutputDirectoryHierarchy.OverwriteFileSetting.deleteDirectoryIfExists);
         config.controller().setOutputDirectory(OUTPUT_PATH);
 
-        prebookingParams.setUnschedulingMode(FLEX_TRANSIT ? PrebookingParams.UnschedulingMode.Routing: PrebookingParams.UnschedulingMode.StopBased);
+        prebookingParams.setUnschedulingMode(flexTransit ? PrebookingParams.UnschedulingMode.Routing: PrebookingParams.UnschedulingMode.StopBased);
         prebookingParams.setAbortRejectedPrebookings(true);
         prebookingParams.setMaximumPassengerDelay(60);
 
         config.vehicles().setVehiclesFile(FLEET_FILE);
 
-        //drtConfigGroup.setUpdateRoutes(true);
+        return config;
+    }
 
-
-        final Controler controller = DrtControlerCreator.createControler(config, false);
-
+    /**
+     * Adds the load type and, for flex transit, the line service modules (and prebooking) to the controller.
+     */
+    public static void configureFlexTransit(Controler controller, DrtConfigGroup drtConfigGroup, boolean flexTransit,
+                                            boolean prebooking, boolean allowOnDemand, boolean enforceMaxWait,
+                                            boolean mixed) {
         controller.addOverridingModule(new AbstractDvrpModeModule(drtConfigGroup.getMode()) {
             @Override
             public void install() {
@@ -266,18 +331,16 @@ public class RunKelheim {
             }
         });
 
-        if (FLEX_TRANSIT) {
-            if(PREBOOKING) {
+        if (flexTransit) {
+            if(prebooking) {
             //    ProbabilityBasedPrebookingLogic.install(controller, drtConfigGroup, 1, 1800);
                 AdaptivePrebookingLogic.install(controller, drtConfigGroup, 1800);
             }
 
 			IntegersLoad minimumRequiredCapacityForLineService = new MoiaDvrpLoadType().getLoad(1, 0);
-            controller.addOverridingQSimModule(new LineServiceQSimModule(drtConfigGroup, ALLOW_ON_DEMAND, ENFORCE_MAX_WAIT, MIXED,
-				minimumRequiredCapacityForLineService));
+            controller.addOverridingQSimModule(new LineServiceQSimModule(drtConfigGroup, allowOnDemand, enforceMaxWait, mixed,
+					minimumRequiredCapacityForLineService));
             controller.addOverridingModule(new LineServiceModule(drtConfigGroup));
         }
-
-        controller.run();
     }
 }
