@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,8 @@ import org.matsim.api.core.v01.population.Plan;
 import org.matsim.api.core.v01.population.Population;
 import org.matsim.api.core.v01.population.PopulationFactory;
 import org.matsim.contrib.drt.extension.flexibleTransit.application.kelheim.RunKelheim;
+import org.matsim.contrib.drt.extension.flexibleTransit.application.kelheim.RunKelheim.PrebookingLogicType;
+import org.matsim.contrib.drt.passenger.events.DrtRequestSubmittedEvent;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.run.DrtControlerCreator;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
@@ -70,9 +73,33 @@ class FlexTransitSmokeTest {
 	private static final double LINE_DEPARTURE = 8 * 3600;
 	private static final double OFFSET_S2 = 300;
 	private static final double OFFSET_S3 = 600;
+	private static final double OPTIONAL_STOP_DEPARTURE = LINE_DEPARTURE + 30;
+	private static final double MANDATORY_STOPS_DEPARTURE = LINE_DEPARTURE + 120;
 
+	private static final double PREBOOKING_SLACK = 1800;
+
+	/** The default prebooking logic of {@link RunKelheim}. */
 	@Test
-	void passengersAreServedByTheLineService(@TempDir Path inputDir) {
+	void passengersAreServedByTheLineService_adaptivePrebooking(@TempDir Path inputDir) {
+		// No check of the submission time: on this MATSim version, AdaptivePrebookingLogic submits at departure
+		// (fixed upstream in matsim-org/matsim-libs#5231).
+		run(inputDir, PrebookingLogicType.ADAPTIVE);
+	}
+
+	/** The prebooking logic of the ABMTrans 2026 runs: every request 30 min before its planned departure. */
+	@Test
+	void passengersAreServedByTheLineService_probabilityBasedPrebooking(@TempDir Path inputDir) {
+		List<Event> events = run(inputDir, PrebookingLogicType.PROBABILITY);
+
+		Map<String, Double> submissionTimes = events.stream().filter(DrtRequestSubmittedEvent.class::isInstance)
+				.map(DrtRequestSubmittedEvent.class::cast)
+				.collect(Collectors.toMap(e -> e.getPersonIds().getFirst().toString(), Event::getTime));
+		assertThat(submissionTimes).containsOnly(
+				Map.entry("optionalStop", OPTIONAL_STOP_DEPARTURE - PREBOOKING_SLACK),
+				Map.entry("mandatoryStops", MANDATORY_STOPS_DEPARTURE - PREBOOKING_SLACK));
+	}
+
+	private List<Event> run(Path inputDir, PrebookingLogicType prebookingLogic) {
 		Config config = RunKelheim.createConfig(true, 1000, 0.3, 0.3, "EstimatedDemand", 1.0);
 		config.controller().setOutputDirectory(utils.getOutputDirectory());
 		config.global().setNumberOfThreads(1);
@@ -96,7 +123,7 @@ class FlexTransitSmokeTest {
 		createPopulation(scenario.getPopulation(), scenario.getNetwork());
 
 		Controler controller = DrtControlerCreator.createControler(config, scenario, false);
-		RunKelheim.configureFlexTransit(controller, drtConfig, true, true, true, true, false);
+		RunKelheim.configureFlexTransit(controller, drtConfig, true, prebookingLogic, true, true, false);
 		controller.addOverridingModule(new AbstractDvrpModeModule(drtConfig.getMode()) {
 			@Override
 			public void install() {
@@ -132,6 +159,7 @@ class FlexTransitSmokeTest {
 				.map(PersonArrivalEvent.class::cast).filter(e -> e.getLegMode().equals(TransportMode.drt))
 				.map(e -> e.getPersonId().toString()).sorted().collect(Collectors.toList());
 		assertThat(drtArrivals).containsExactly("mandatoryStops", "optionalStop");
+		return events;
 	}
 
 	/** Nodes 0..11 on a line, 500 m apart, links in both directions, 10 m/s (50 s per link). */
@@ -190,9 +218,9 @@ class FlexTransitSmokeTest {
 
 	private static void createPopulation(Population population, Network network) {
 		// from the optional stop O1 to the last mandatory stop; the vehicle passes O1 about 2.5 min after departure
-		addPerson(population, network, "optionalStop", "4_5", "8_9", LINE_DEPARTURE + 30);
+		addPerson(population, network, "optionalStop", "4_5", "8_9", OPTIONAL_STOP_DEPARTURE);
 		// between mandatory stops S2 and S3
-		addPerson(population, network, "mandatoryStops", "5_6", "8_9", LINE_DEPARTURE + 120);
+		addPerson(population, network, "mandatoryStops", "5_6", "8_9", MANDATORY_STOPS_DEPARTURE);
 	}
 
 	private static void addPerson(Population population, Network network, String id, String fromLink, String toLink,

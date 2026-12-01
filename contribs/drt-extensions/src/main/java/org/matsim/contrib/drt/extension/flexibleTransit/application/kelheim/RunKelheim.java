@@ -14,6 +14,7 @@ import org.matsim.contrib.drt.optimizer.rebalancing.RebalancingParams;
 import org.matsim.contrib.drt.optimizer.rebalancing.mincostflow.MinCostFlowRebalancingStrategyParams;
 import org.matsim.contrib.drt.prebooking.PrebookingParams;
 import org.matsim.contrib.drt.prebooking.logic.AdaptivePrebookingLogic;
+import org.matsim.contrib.drt.prebooking.logic.ProbabilityBasedPrebookingLogic;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.run.DrtControlerCreator;
 import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
@@ -54,6 +55,20 @@ public class RunKelheim {
     public static final String FLEET_FILE =    "";
     public static final String NETWORK_FILE =  "";
     public static final String OUTPUT_PATH =   "";
+
+    /** Submission slack of the prebooking logics in seconds. */
+    private static final double PREBOOKING_SLACK = 1800;
+
+    /**
+     * How flex transit requests are prebooked.
+     * <ul>
+     *     <li>{@code ADAPTIVE}: {@link AdaptivePrebookingLogic}, the default of this class.</li>
+     *     <li>{@code PROBABILITY}: {@link ProbabilityBasedPrebookingLogic} with probability 1, i.e. every request
+     *     30 min before its planned departure. Used in the ABMTrans 2026 runs (see their logfile).</li>
+     *     <li>{@code NONE}: no prebooking, requests are submitted at departure.</li>
+     * </ul>
+     */
+    public enum PrebookingLogicType {ADAPTIVE, PROBABILITY, NONE}
 
     /**
      * Runs the Kelheim flex transit / DRT scenario.
@@ -107,6 +122,7 @@ public class RunKelheim {
                 // flex transit switches
                 "flex-transit",
                 "prebooking",
+                "prebooking-logic",
                 "allow-on-demand",
                 "enforce-max-wait",
                 "mixed"
@@ -114,6 +130,9 @@ public class RunKelheim {
 
         boolean flexTransit = booleanOption(cmd, "flex-transit", FLEX_TRANSIT);
         boolean prebooking = booleanOption(cmd, "prebooking", PREBOOKING);
+        PrebookingLogicType prebookingLogic = prebooking ?
+                PrebookingLogicType.valueOf(cmd.getOption("prebooking-logic").orElse("adaptive").toUpperCase()) :
+                PrebookingLogicType.NONE;
         boolean allowOnDemand = booleanOption(cmd, "allow-on-demand", ALLOW_ON_DEMAND);
         boolean enforceMaxWait = booleanOption(cmd, "enforce-max-wait", ENFORCE_MAX_WAIT);
         boolean mixed = booleanOption(cmd, "mixed", MIXED);
@@ -140,7 +159,7 @@ public class RunKelheim {
         cmd.getOption("output").ifPresent(config.controller()::setOutputDirectory);
 
         final Controler controller = DrtControlerCreator.createControler(config, false);
-        configureFlexTransit(controller, drtConfigGroup, flexTransit, prebooking, allowOnDemand, enforceMaxWait, mixed);
+        configureFlexTransit(controller, drtConfigGroup, flexTransit, prebookingLogic, allowOnDemand, enforceMaxWait, mixed);
         controller.run();
     }
 
@@ -322,8 +341,8 @@ public class RunKelheim {
      * Adds the load type and, for flex transit, the line service modules (and prebooking) to the controller.
      */
     public static void configureFlexTransit(Controler controller, DrtConfigGroup drtConfigGroup, boolean flexTransit,
-                                            boolean prebooking, boolean allowOnDemand, boolean enforceMaxWait,
-                                            boolean mixed) {
+                                            PrebookingLogicType prebookingLogic, boolean allowOnDemand,
+                                            boolean enforceMaxWait, boolean mixed) {
         controller.addOverridingModule(new AbstractDvrpModeModule(drtConfigGroup.getMode()) {
             @Override
             public void install() {
@@ -332,9 +351,10 @@ public class RunKelheim {
         });
 
         if (flexTransit) {
-            if(prebooking) {
-            //    ProbabilityBasedPrebookingLogic.install(controller, drtConfigGroup, 1, 1800);
-                AdaptivePrebookingLogic.install(controller, drtConfigGroup, 1800);
+            switch (prebookingLogic) {
+                case ADAPTIVE -> AdaptivePrebookingLogic.install(controller, drtConfigGroup, PREBOOKING_SLACK);
+                case PROBABILITY -> ProbabilityBasedPrebookingLogic.install(controller, drtConfigGroup, 1, PREBOOKING_SLACK);
+                case NONE -> { }
             }
 
 			IntegersLoad minimumRequiredCapacityForLineService = new MoiaDvrpLoadType().getLoad(1, 0);
