@@ -240,9 +240,12 @@ public class LineServiceManager {
                 } else if (currentTask instanceof DrtDriveTask) {
                     /*
                      * The diversion point of the current drive is already represented by vehicleEntry.start.
-                     * Here, we only need to remove the last (stay) task. Later, in addLineService, we divert the ongoing drive task.
+                     * Here, we only remove the planned tasks after the ongoing drive (e.g. a stay before the first stop).
+                     * The ongoing drive itself is kept and diverted later in addLineService.
                      */
-                    schedule.removeLastTask();
+                    while (Schedules.getLastTask(schedule) != currentTask) {
+                        schedule.removeLastTask();
+                    }
 
                 } else {
                     throw new IllegalStateException(
