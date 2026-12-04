@@ -11,6 +11,7 @@ import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.scoring.NewScoreAssigner;
 import org.matsim.core.scoring.ScoringFunctionFactory;
 import org.matsim.dsim.simulation.IterationInformation;
+import org.matsim.dsim.utils.CountedWarning;
 
 /**
  * This class converts between finished backpacks and the {@link org.matsim.core.scoring.ScoringFunction} mechanism. It works on completed experienced
@@ -43,8 +44,10 @@ public class EndOfDayScoring {
 
 		var person = population.getPersons().get(backPack.personId());
 
+		// ignore persons not found in the population.
 		if (person == null) {
-			throw new IllegalStateException("Person " + backPack.personId() + " not found in population");
+			CountedWarning.warn("EndOfDayScoring::score", 10, "Person {} not found in population. No scoring is done.", backPack.personId());
+			return;
 		}
 
 		var scoringFunction = scoringFunctionFactory.createNewScoringFunction(person);

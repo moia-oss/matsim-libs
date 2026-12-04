@@ -3,18 +3,22 @@ package org.matsim.dsim.scoring;
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.events.*;
+import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Leg;
+import org.matsim.api.core.v01.population.Person;
 import org.matsim.core.api.experimental.events.TeleportationArrivalEvent;
 import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
 import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.mobsim.dsim.DistributedMobsimAgent;
 import org.matsim.core.mobsim.dsim.DistributedMobsimVehicle;
-import org.matsim.core.mobsim.dsim.SimStepMessage;
-import org.matsim.core.mobsim.dsim.VehicleContainer;
 import org.matsim.core.mobsim.framework.MobsimDriverAgent;
+import org.matsim.core.mobsim.framework.PlanAgent;
+import org.matsim.core.mobsim.qsim.pt.PersonEntersPtVehicleEvent;
+import org.matsim.core.mobsim.qsim.pt.PersonLeavesPtVehicleEvent;
 import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.population.PopulationUtils;
 import org.matsim.core.population.routes.GenericRouteImpl;
@@ -23,15 +27,19 @@ import org.matsim.core.population.routes.RouteUtils;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.misc.OptionalTime;
 import org.matsim.dsim.simulation.AgentSourcesContainer;
-import org.matsim.dsim.simulation.SimStepMessaging;
+import org.matsim.dsim.simulation.PartitionTransfer;
 import org.matsim.pt.routes.TransitPassengerRoute;
-import org.matsim.pt.transitSchedule.api.*;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.mockito.ArgumentCaptor;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class BackpackDataCollectorTest {
@@ -48,7 +56,7 @@ class BackpackDataCollectorTest {
 		var distAggent = mock(DistributedMobsimAgent.class);
 		when(distAggent.getId()).thenReturn(pId);
 
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		var network = NetworkUtils.createNetwork();
 		var node1 = network.getFactory().createNode(Id.createNodeId("n1"), new Coord(0, 0));
 		var node2 = network.getFactory().createNode(Id.createNodeId("n2"), new Coord(1001, 0));
@@ -58,19 +66,19 @@ class BackpackDataCollectorTest {
 		network.addNode(node3);
 		network.addLink(network.getFactory().createLink(Id.createLinkId(link1), node1, node2));
 		network.addLink(network.getFactory().createLink(Id.createLinkId(link2), node2, node3));
-		var transitSchedule = mock(TransitSchedule.class);
-		var asc = mock(AgentSourcesContainer.class);
 		var fbc = mock(FinishedBackpackCollector.class);
+		Map<String, BackpackRouteProvider> providers = new HashMap<>();
+		providers.put(TransportMode.walk, new BackpackGenericRouteProvider());
 
-		var collector = new BackpackDataCollector(messaging, network, pop, transitSchedule, asc, fbc);
+		var collector = new BackpackDataCollector(messaging, network, pop, fbc, providers);
 
-		collector.registerAgent(distAggent);
+		insert(collector, distAggent, link1);
 		collector.handleEvent(new ActivityEndEvent(1., pId, link1, null, "home", new Coord(0, 0)));
 		collector.handleEvent(new PersonDepartureEvent(1., pId, link1, "walk", "walk"));
 		collector.handleEvent(new TeleportationArrivalEvent(25, pId, 339, "walk"));
 		collector.handleEvent(new PersonArrivalEvent(25, pId, link2, "walk"));
 		collector.handleEvent(new ActivityStartEvent(25, pId, link2, null, "work", new Coord(1001, 0)));
-		collector.finishPerson(distAggent.getId());
+		collector.afterMobsim();
 
 		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
 		verify(fbc, times(1)).addBackpack(backPackCaptor.capture());
@@ -122,7 +130,7 @@ class BackpackDataCollectorTest {
 		var distAggent = mock(DistributedMobsimAgent.class);
 		when(distAggent.getId()).thenReturn(pId);
 
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		var network = NetworkUtils.createNetwork();
 		var node1 = network.getFactory().createNode(Id.createNodeId("n1"), new Coord(0, 0));
 		var node2 = network.getFactory().createNode(Id.createNodeId("n2"), new Coord(1001, 0));
@@ -132,37 +140,42 @@ class BackpackDataCollectorTest {
 		network.addNode(node3);
 		network.addLink(network.getFactory().createLink(Id.createLinkId(link1), node1, node2));
 		network.addLink(network.getFactory().createLink(Id.createLinkId(link2), node2, node3));
-		var transitSchedule = mock(TransitSchedule.class);
-		var asc = mock(AgentSourcesContainer.class);
 		var eps = mock(FinishedBackpackCollector.class);
+		Map<String, BackpackRouteProvider> providers = new HashMap<>();
+		providers.put(TransportMode.walk, new BackpackGenericRouteProvider());
 
-		var collector = new BackpackDataCollector(messaging, network, pop, transitSchedule, asc, eps);
+		var collector = new BackpackDataCollector(messaging, network, pop, eps, providers);
 
-		collector.registerAgent(distAggent);
+		insert(collector, distAggent, link1);
 		collector.handleEvent(new ActivityEndEvent(1., pId, link1, null, "home", new Coord(0, 0)));
 		collector.handleEvent(new PersonDepartureEvent(1., pId, link1, "walk", "walk"));
 
 		// the following simulates how a pId leaves and enters a partition. The simulation calls the leave method, which passes a pId's backpack
 		// to the messaging. Then the other partition passes the received message to its collector, which then receives the events for that agent.
-		collector.teleportedPersonLeavesPartition(distAggent);
+		collector.onAgentLeavesPartition(distAggent, 43);
 
 		// capture the backpack that was passed to messaging.
-		var backPackCaptor = ArgumentCaptor.forClass(BackPack.class);
-		verify(messaging, times(1)).collectBackPack(backPackCaptor.capture(), anyInt());
+		var backPackCaptor = ArgumentCaptor.forClass(Backpack.Msg.class);
+		verify(messaging, times(1)).collect(backPackCaptor.capture(), anyInt());
 		var backpack = backPackCaptor.getValue();
 
-		// create a message from the backpack and pass it back to the collector.
-		var msg = SimStepMessage.builder().addBackPack(backpack).build();
-		collector.process(msg);
+		// pass the backpack back to the collector via its message handler.
+		collector.getMessageHandlers()
+			.get(Backpack.Msg.class)
+			.handle(List.of(backpack), 0);
 
 		// now, process the remaining events.
 		collector.handleEvent(new TeleportationArrivalEvent(25, pId, 339, "walk"));
 		collector.handleEvent(new PersonArrivalEvent(25, pId, link2, "walk"));
 		collector.handleEvent(new ActivityStartEvent(25, pId, link2, null, "work", new Coord(1001, 0)));
-		collector.finishPerson(distAggent.getId());
+		collector.afterMobsim();
+
+		var finishedBackpackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
+		verify(eps, times(1)).addBackpack(finishedBackpackCaptor.capture());
+		var finishedBackpack = finishedBackpackCaptor.getValue();
 
 		// make sure all plan elements are present. The other values should be the same as in the test above.
-		assertEquals(3, backpack.backpackPlan().experiencedPlan().getPlanElements().size());
+		assertEquals(3, finishedBackpack.experiencedPlan().getPlanElements().size());
 	}
 
 	@Test
@@ -209,33 +222,34 @@ class BackpackDataCollectorTest {
 		transitLine.addRoute(transitRoute);
 		schedule.addTransitLine(transitLine);
 		var fbc = mock(FinishedBackpackCollector.class);
+		Map<String, BackpackRouteProvider> providers = new HashMap<>();
+		providers.put(TransportMode.pt, new BackpackTransitRouteProvider(network, schedule));
 
-		var collector = new BackpackDataCollector(mock(SimStepMessaging.class), network, pop, schedule, mock(AgentSourcesContainer.class), fbc);
-
-		collector.registerAgent(distAgent);
+		var collector = new BackpackDataCollector(mock(PartitionTransfer.class), network, pop, fbc, providers);
 
 		// 1. Transit Driver starts (this populates transitInformation in the collector)
 		collector.handleEvent(new TransitDriverStartsEvent(0.0, driver, transitVehicle, lineId, routeId, Id.create("dep1", Departure.class)));
 
 		// 2. Passenger ends activity and departs
+		insert(collector, distAgent, link1);
 		collector.handleEvent(new ActivityEndEvent(100., pId, link1, null, "home", new Coord(0, 0)));
 		collector.handleEvent(new PersonDepartureEvent(100., pId, link1, "pt", "pt"));
 
 		// 3. PT movement and boarding
 		collector.handleEvent(new VehicleArrivesAtFacilityEvent(105., transitVehicle, stop1.getId(), 0.0));
-		collector.handleEvent(new PersonEntersVehicleEvent(110., pId, transitVehicle));
+		collector.handleEvent(new PersonEntersPtVehicleEvent(110., pId, transitVehicle, transitLine.getId(), transitRoute.getId()));
 		collector.handleEvent(new VehicleDepartsAtFacilityEvent(115., transitVehicle, stop1.getId(), 0.0));
 
 		collector.handleEvent(new LinkLeaveEvent(120., transitVehicle, link1));
 		collector.handleEvent(new LinkEnterEvent(120., transitVehicle, link2));
 
 		collector.handleEvent(new VehicleArrivesAtFacilityEvent(130., transitVehicle, stop2.getId(), 0.0));
-		collector.handleEvent(new PersonLeavesVehicleEvent(135., pId, transitVehicle));
+		collector.handleEvent(new PersonLeavesPtVehicleEvent(135., pId, transitVehicle, transitLine.getId(), transitRoute.getId()));
 
 		// 4. Arrival at destination
 		collector.handleEvent(new PersonArrivalEvent(135., pId, link2, "pt"));
 		collector.handleEvent(new ActivityStartEvent(135., pId, link2, null, "work", new Coord(1000, 0)));
-		collector.finishPerson(distAgent.getId());
+		collector.afterMobsim();
 
 		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
 		verify(fbc).addBackpack(backPackCaptor.capture());
@@ -269,7 +283,7 @@ class BackpackDataCollectorTest {
 		var distAggent = mock(DistributedMobsimAgent.class);
 		when(distAggent.getId()).thenReturn(pId);
 
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		var network = NetworkUtils.createNetwork();
 		var node1 = network.getFactory().createNode(Id.createNodeId("n1"), new Coord(0, 0));
 		var node2 = network.getFactory().createNode(Id.createNodeId("n2"), new Coord(1000, 0));
@@ -289,13 +303,13 @@ class BackpackDataCollectorTest {
 			network.addLink(link);
 		}
 
-		var transitSchedule = mock(TransitSchedule.class);
-		var asc = mock(AgentSourcesContainer.class);
 		var fbc = mock(FinishedBackpackCollector.class);
+		Map<String, BackpackRouteProvider> providers = new HashMap<>();
+		providers.put(TransportMode.car, new BackpackNetworkRouteProvider(network));
 
-		var collector = new BackpackDataCollector(messaging, network, pop, transitSchedule, asc, fbc);
+		var collector = new BackpackDataCollector(messaging, network, pop, fbc, providers);
 
-		collector.registerAgent(distAggent);
+		insert(collector, distAggent, link1);
 		collector.handleEvent(new ActivityEndEvent(100., pId, link1, null, "home", new Coord(0, 0)));
 		collector.handleEvent(new PersonDepartureEvent(100., pId, link1, "car", "car"));
 
@@ -311,7 +325,7 @@ class BackpackDataCollectorTest {
 
 		collector.handleEvent(new PersonArrivalEvent(130., pId, link3, "car"));
 		collector.handleEvent(new ActivityStartEvent(130., pId, link3, null, "work", new Coord(3000, 0)));
-		collector.finishPerson(distAggent.getId());
+		collector.afterMobsim();
 
 		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
 		verify(fbc).addBackpack(backPackCaptor.capture());
@@ -351,7 +365,7 @@ class BackpackDataCollectorTest {
 		when(distAgent1.getId()).thenReturn(pId1);
 		when(distAgent2.getId()).thenReturn(pId2);
 
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		var network = NetworkUtils.createNetwork();
 		var node1 = network.getFactory().createNode(Id.createNodeId("n1"), new Coord(0, 0));
 		var node2 = network.getFactory().createNode(Id.createNodeId("n2"), new Coord(1000, 0));
@@ -370,14 +384,15 @@ class BackpackDataCollectorTest {
 			network.addLink(link);
 		}
 
-		var transitSchedule = mock(TransitSchedule.class);
-		var asc = mock(AgentSourcesContainer.class);
 		var fbc = mock(FinishedBackpackCollector.class);
+		Map<String, BackpackRouteProvider> providers = new HashMap<>();
+		providers.put(TransportMode.car, new BackpackNetworkRouteProvider(network));
+		providers.put(TransportMode.ride, new BackpackNetworkRouteProvider(network));
 
-		var collector = new BackpackDataCollector(messaging, network, pop, transitSchedule, asc, fbc);
+		var collector = new BackpackDataCollector(messaging, network, pop, fbc, providers);
 
-		collector.registerAgent(distAgent1);
-		collector.registerAgent(distAgent2);
+		insert(collector, distAgent1, link1);
+		insert(collector, distAgent2, link1);
 
 		// Both end activities at l1
 		collector.handleEvent(new ActivityEndEvent(100., pId1, link1, null, "home", new Coord(0, 0)));
@@ -409,8 +424,7 @@ class BackpackDataCollectorTest {
 		collector.handleEvent(new PersonArrivalEvent(130., pId1, link3, "car"));
 		collector.handleEvent(new ActivityStartEvent(130., pId1, link3, null, "work", new Coord(2000, 0)));
 
-		collector.finishPerson(distAgent1.getId());
-		collector.finishPerson(distAgent2.getId());
+		collector.afterMobsim();
 
 		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
 		verify(fbc, times(2)).addBackpack(backPackCaptor.capture());
@@ -440,7 +454,7 @@ class BackpackDataCollectorTest {
 		pop.addPerson(pop.getFactory().createPerson(pId));
 		var link1 = Id.createLinkId("l1");
 
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		var network = NetworkUtils.createNetwork();
 		var node1 = network.getFactory().createNode(Id.createNodeId("n1"), new Coord(0, 0));
 		var node2 = network.getFactory().createNode(Id.createNodeId("n2"), new Coord(1000, 0));
@@ -448,35 +462,32 @@ class BackpackDataCollectorTest {
 		network.addNode(node2);
 		network.addLink(network.getFactory().createLink(link1, node1, node2));
 
-		var transitSchedule = mock(TransitSchedule.class);
-		var asc = mock(AgentSourcesContainer.class);
 		var fbc = mock(FinishedBackpackCollector.class);
+		Map<String, BackpackRouteProvider> providers = new HashMap<>();
+		providers.put(TransportMode.walk, new BackpackGenericRouteProvider());
 
-		var collector = new BackpackDataCollector(messaging, network, pop, transitSchedule, asc, fbc);
+		var collector = new BackpackDataCollector(messaging, network, pop, fbc, providers);
 
 		var distAgent = mock(DistributedMobsimAgent.class);
 		when(distAgent.getId()).thenReturn(pId);
-		collector.registerAgent(distAgent);
 
+		insert(collector, distAgent, link1);
 		collector.handleEvent(new ActivityEndEvent(100., pId, link1, null, "home", new Coord(0, 0)));
 		collector.handleEvent(new PersonDepartureEvent(110., pId, link1, "walk", "walk"));
 		collector.handleEvent(new PersonStuckEvent(120., pId, link1, "walk"));
+
+		// backpacks of stuck agents are handed in after the mobsim
+		verify(fbc, never()).addBackpack(any());
+		collector.afterMobsim();
 
 		// Verify scoring and plan collection
 		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
 		verify(fbc).addBackpack(backPackCaptor.capture());
 
 		var experiencedPlan = backPackCaptor.getValue().experiencedPlan();
-		assertEquals(2, experiencedPlan.getPlanElements().size());
+		assertEquals(1, experiencedPlan.getPlanElements().size());
 
-		assertInstanceOf(Activity.class, experiencedPlan.getPlanElements().get(0));
-		assertInstanceOf(Leg.class, experiencedPlan.getPlanElements().get(1));
-
-		var leg = (Leg) experiencedPlan.getPlanElements().get(1);
-		assertEquals("walk", leg.getMode());
-		assertEquals(110., leg.getDepartureTime().seconds(), 1e-9);
-		// Stuck time (120) - departure time (110) = 10
-		assertEquals(10., leg.getTravelTime().seconds(), 1e-9);
+		assertInstanceOf(Activity.class, experiencedPlan.getPlanElements().getFirst());
 	}
 
 	@Test
@@ -491,7 +502,7 @@ class BackpackDataCollectorTest {
 		pop.addPerson(pop.getFactory().createPerson(registeredAgent.getId()));
 
 		var link1 = Id.createLinkId("l1");
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		var network = NetworkUtils.createNetwork();
 		var node1 = network.getFactory().createNode(Id.createNodeId("n1"), new Coord(0, 0));
 		var node2 = network.getFactory().createNode(Id.createNodeId("n2"), new Coord(1000, 0));
@@ -499,19 +510,20 @@ class BackpackDataCollectorTest {
 		network.addNode(node2);
 		network.addLink(network.getFactory().createLink(link1, node1, node2));
 
-		var transitSchedule = mock(TransitSchedule.class);
-		var asc = mock(AgentSourcesContainer.class);
 		var fbc = mock(FinishedBackpackCollector.class);
+		Map<String, BackpackRouteProvider> providers = new HashMap<>();
+		providers.put(TransportMode.car, new BackpackNetworkRouteProvider(network));
 
-		var collector = new BackpackDataCollector(messaging, network, pop, transitSchedule, asc, fbc);
+		var collector = new BackpackDataCollector(messaging, network, pop, fbc, providers);
 
-		collector.registerAgent(ignoredAgent);
-		collector.registerAgent(registeredAgent);
+		insert(collector, ignoredAgent, link1);
+		insert(collector, registeredAgent, link1);
 
 		// make sure the collector doesn't crash when we send it events with the ignored agent.
 		collector.handleEvent(new ActivityEndEvent(100., ignored, link1, null, "home", new Coord(0, 0)));
+		collector.handleEvent(new ActivityEndEvent(100., registered, link1, null, "whatever", new Coord(0, 0)));
 
-		collector.finishAllPersons();
+		collector.afterMobsim();
 		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
 		verify(fbc, times(1)).addBackpack(backPackCaptor.capture());
 		assertEquals(registered, backPackCaptor.getValue().personId());
@@ -529,7 +541,7 @@ class BackpackDataCollectorTest {
 		pop.addPerson(pop.getFactory().createPerson(registeredAgent.getId()));
 
 		var link1 = Id.createLinkId("l1");
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		var network = NetworkUtils.createNetwork();
 		var node1 = network.getFactory().createNode(Id.createNodeId("n1"), new Coord(0, 0));
 		var node2 = network.getFactory().createNode(Id.createNodeId("n2"), new Coord(1000, 0));
@@ -537,7 +549,6 @@ class BackpackDataCollectorTest {
 		network.addNode(node2);
 		network.addLink(network.getFactory().createLink(link1, node1, node2));
 
-		var transitSchedule = mock(TransitSchedule.class);
 		var asc = mock(AgentSourcesContainer.class);
 		var ignoredVehicle = mock(DistributedMobsimVehicle.class);
 		var ignoredDriver = mock(MobsimDriverAgent.class);
@@ -545,22 +556,159 @@ class BackpackDataCollectorTest {
 		when(ignoredVehicle.getDriver()).thenReturn(ignoredDriver);
 		when(asc.vehicleFromContainer(any())).thenReturn(ignoredVehicle);
 		var fbc = mock(FinishedBackpackCollector.class);
+		Map<String, BackpackRouteProvider> providers = new HashMap<>();
+		providers.put(TransportMode.car, new BackpackNetworkRouteProvider(network));
 
-		var collector = new BackpackDataCollector(messaging, network, pop, transitSchedule, asc, fbc);
+		var collector = new BackpackDataCollector(messaging, network, pop, fbc, providers);
 
-		var msg = SimStepMessage.builder()
-			.addBackPack(new BackPack(registered, 0))
-			.addVehicleContainer(new VehicleContainer(null, null, new VehicleContainer.Occupant(ignoredAgent), List.of()))
-			.build();
-		collector.process(msg);
+		collector.getMessageHandlers()
+			.get(Backpack.Msg.class)
+			.handle(List.of(new Backpack.Msg(registered, List.of(), 0, new BackpackPlan.Msg(null, null, null))), 0);
 
 		// make sure the collector doesn't crash when we send it events with the ignored agent.
 		collector.handleEvent(new ActivityEndEvent(100., ignored, link1, null, "home", new Coord(0, 0)));
 
-		collector.finishAllPersons();
+		collector.afterMobsim();
 
 		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
 		verify(fbc, times(1)).addBackpack(backPackCaptor.capture());
 		assertEquals(registered, backPackCaptor.getValue().personId());
+	}
+
+	@Test
+	void testStayHomeAgent() {
+		var pId = Id.createPersonId("p1");
+		var link1 = Id.createLinkId("l1");
+		var fixture = new Fixture(pId);
+
+		var home = PopulationUtils.createActivityFromLinkId("home", link1);
+		home.setCoord(new Coord(0, 0));
+		fixture.collector.onAgentInserted(planAgent(pId, link1, home));
+		fixture.collector.afterMobsim();
+
+		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
+		verify(fixture.fbc, times(1)).addBackpack(backPackCaptor.capture());
+		var experiencedPlan = backPackCaptor.getValue().experiencedPlan();
+		assertEquals(1, experiencedPlan.getPlanElements().size());
+		var act = (Activity) experiencedPlan.getPlanElements().getFirst();
+		assertEquals("home", act.getType());
+		assertEquals(link1, act.getLinkId());
+		assertEquals(new Coord(0, 0), act.getCoord());
+		assertEquals(OptionalTime.undefined(), act.getStartTime());
+		assertEquals(OptionalTime.undefined(), act.getEndTime());
+	}
+
+	@Test
+	void testStayHomeAgentReceivesMoney() {
+		var pId = Id.createPersonId("p1");
+		var link1 = Id.createLinkId("l1");
+		var fixture = new Fixture(pId);
+
+		fixture.collector.onAgentInserted(planAgent(pId, link1, PopulationUtils.createActivityFromLinkId("home", link1)));
+		var moneyEvent = new PersonMoneyEvent(100., pId, -10, "toll", "operator", "ref");
+		fixture.collector.handleEvent(moneyEvent);
+		fixture.collector.afterMobsim();
+
+		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
+		verify(fixture.fbc, times(1)).addBackpack(backPackCaptor.capture());
+		assertEquals(List.of(moneyEvent), List.copyOf(backPackCaptor.getValue().events()));
+	}
+
+	@Test
+	void testPlannedActivityIsCompletedByActivityEnd() {
+		var pId = Id.createPersonId("p1");
+		var link1 = Id.createLinkId("l1");
+		var fixture = new Fixture(pId);
+
+		fixture.collector.onAgentInserted(planAgent(pId, link1, PopulationUtils.createActivityFromLinkId("home", link1)));
+		fixture.collector.handleEvent(new ActivityEndEvent(100., pId, link1, null, "home", new Coord(0, 0)));
+		fixture.collector.afterMobsim();
+
+		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
+		verify(fixture.fbc, times(1)).addBackpack(backPackCaptor.capture());
+		var experiencedPlan = backPackCaptor.getValue().experiencedPlan();
+		assertEquals(1, experiencedPlan.getPlanElements().size());
+		var act = (Activity) experiencedPlan.getPlanElements().getFirst();
+		assertEquals("home", act.getType());
+		assertEquals(100., act.getEndTime().seconds(), 1e-9);
+	}
+
+	@Test
+	void testAbortAtInsertion() {
+		var pId = Id.createPersonId("p1");
+		var link1 = Id.createLinkId("l1");
+		var fixture = new Fixture(pId);
+
+		fixture.collector.onAgentInserted(planAgent(pId, link1, PopulationUtils.createActivityFromLinkId("home", link1)));
+		var stuckEvent = new PersonStuckEvent(0., pId, link1, null);
+		fixture.collector.handleEvent(stuckEvent);
+		// stuck agents keep collecting events until the mobsim finishes
+		var moneyEvent = new PersonMoneyEvent(10., pId, -10, "toll", "operator", "ref");
+		fixture.collector.handleEvent(moneyEvent);
+		fixture.collector.afterMobsim();
+
+		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
+		verify(fixture.fbc, times(1)).addBackpack(backPackCaptor.capture());
+		assertEquals(List.of(stuckEvent, moneyEvent), List.copyOf(backPackCaptor.getValue().events()));
+	}
+
+	@Test
+	void testEventForUnregisteredPersonThrows() {
+		var pId = Id.createPersonId("p1");
+		var link1 = Id.createLinkId("l1");
+		var fixture = new Fixture(pId);
+
+		var e = assertThrows(IllegalStateException.class,
+			() -> fixture.collector.handleEvent(new ActivityEndEvent(100., pId, link1, null, "home", new Coord(0, 0))));
+		assertTrue(e.getMessage().contains("'p1'"));
+		assertTrue(e.getMessage().contains("'" + ActivityEndEvent.EVENT_TYPE + "'"));
+	}
+
+	@Test
+	void testUnregisteredPersonEntersVehicleThrows() {
+		var pId = Id.createPersonId("p1");
+		var vehicle = Id.createVehicleId("v1");
+		var link1 = Id.createLinkId("l1");
+		var fixture = new Fixture(pId);
+
+		assertThrows(IllegalStateException.class, () -> fixture.collector.handleEvent(new PersonEntersVehicleEvent(100., pId, vehicle)));
+		// the failed event must not have registered anything for the vehicle. Otherwise, dispatching vehicle events would fail.
+		assertDoesNotThrow(() -> fixture.collector.handleEvent(new LinkLeaveEvent(110., vehicle, link1)));
+	}
+
+	private static void insert(BackpackDataCollector collector, DistributedMobsimAgent agent, Id<Link> startLink) {
+		when(agent.getCurrentLinkId()).thenReturn(startLink);
+		collector.onAgentInserted(agent);
+	}
+
+	private static DistributedMobsimAgent planAgent(Id<Person> id, Id<Link> startLink, Activity firstActivity) {
+		var agent = mock(DistributedMobsimAgent.class, withSettings().extraInterfaces(PlanAgent.class));
+		when(agent.getId()).thenReturn(id);
+		when(agent.getCurrentLinkId()).thenReturn(startLink);
+		when(((PlanAgent) agent).getCurrentPlanElement()).thenReturn(firstActivity);
+		return agent;
+	}
+
+	/**
+	 * A collector on a single link network with one person in the population.
+	 */
+	private static class Fixture {
+
+		final FinishedBackpackCollector fbc = mock(FinishedBackpackCollector.class);
+		final BackpackDataCollector collector;
+
+		Fixture(Id<Person> personId) {
+			var pop = PopulationUtils.createPopulation(ConfigUtils.createConfig());
+			pop.addPerson(pop.getFactory().createPerson(personId));
+			var network = NetworkUtils.createNetwork();
+			var node1 = network.getFactory().createNode(Id.createNodeId("n1"), new Coord(0, 0));
+			var node2 = network.getFactory().createNode(Id.createNodeId("n2"), new Coord(1000, 0));
+			network.addNode(node1);
+			network.addNode(node2);
+			network.addLink(network.getFactory().createLink(Id.createLinkId("l1"), node1, node2));
+			Map<String, BackpackRouteProvider> providers = new HashMap<>();
+			providers.put(TransportMode.walk, new BackpackGenericRouteProvider());
+			collector = new BackpackDataCollector(mock(PartitionTransfer.class), network, pop, fbc, providers);
+		}
 	}
 }

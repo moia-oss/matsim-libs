@@ -24,11 +24,11 @@ import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
 import it.unimi.dsi.fastutil.doubles.DoubleList;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.population.Leg;
+import org.matsim.api.core.v01.population.PassengerRoute;
 import org.matsim.core.gbl.Gbl;
 import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.scoring.ScoringFunction;
 import org.matsim.core.scoring.SumScoringFunction;
-import org.matsim.pt.routes.TransitPassengerRoute;
 
 import java.util.Collections;
 import java.util.HashSet;
@@ -146,8 +146,8 @@ public class CharyparNagelLegScoring implements SumScoringFunction.TripScoring {
 	}
 
 	private double calcWaitScore(Leg leg) {
-		if (leg.getRoute() instanceof TransitPassengerRoute tpr) {
-			var waitTime = tpr.getBoardingTime().seconds() - leg.getDepartureTime().seconds();
+		if (leg.getRoute() instanceof PassengerRoute pr) {
+			var waitTime = pr.getBoardingTime().seconds() - leg.getDepartureTime().seconds();
 			var waitUtil = params.marginalUtilityOfWaitingPt_s - getModeParams(leg).marginalUtilityOfTraveling_s;
 			return waitTime * waitUtil;
 		}
@@ -196,6 +196,7 @@ public class CharyparNagelLegScoring implements SumScoringFunction.TripScoring {
 			return params.modeParams.get(TransportMode.walk);
 		}
 
-		throw new IllegalStateException("No scoring parameters definded for mode; " + mode);
+		throw new IllegalStateException("No scoring parameters are defined for mode '" + mode
+			+ "'. Please add a modeParams parameter set for mode '" + mode + "' to the scoring configuration.");
 	}
 }

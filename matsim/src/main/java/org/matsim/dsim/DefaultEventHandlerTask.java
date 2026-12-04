@@ -1,6 +1,7 @@
 package org.matsim.dsim;
 
 import it.unimi.dsi.fastutil.ints.IntSet;
+import jakarta.annotation.Nullable;
 import org.agrona.concurrent.ManyToOneConcurrentLinkedQueue;
 import org.matsim.api.core.v01.LP;
 import org.matsim.api.core.v01.Message;
@@ -8,10 +9,9 @@ import org.matsim.api.core.v01.events.MessageComparator;
 import org.matsim.api.core.v01.events.handler.BlockingMode;
 import org.matsim.api.core.v01.events.handler.DistributedEventHandler;
 import org.matsim.core.events.handler.EventHandler;
-import org.matsim.core.serialization.SerializationProvider;
+import org.matsim.core.serialization.MessageTypeRegistry;
 import org.matsim.dsim.events.EventMessagingPattern;
 
-import javax.annotation.Nullable;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,12 +66,12 @@ public final class DefaultEventHandlerTask extends EventHandlerTask {
 
 
 	public DefaultEventHandlerTask(EventHandler handler, int partition, int totalPartitions,
-								   DistributedEventsManager em, SerializationProvider serializer,
+								   DistributedEventsManager em, MessageTypeRegistry registry,
 								   @Nullable AtomicInteger counter) {
-		super(handler, partition, supportsAsync(handler));
+		super(handler, partition, supportsAsync(handler), registry);
 		this.totalPartitions = totalPartitions;
 		this.counter = counter;
-		this.pattern = buildConsumers(serializer, em.getComputeNode().isDistributed());
+		this.pattern = buildConsumers(registry, em.getComputeNode().isDistributed());
 		this.em = em;
 
 		if (pattern != null && async)
@@ -90,6 +90,7 @@ public final class DefaultEventHandlerTask extends EventHandlerTask {
 
 	@Override
 	public void beforeExecution() {
+		super.beforeExecution();
 		phase.set(!phase.get());
 	}
 
@@ -98,10 +99,10 @@ public final class DefaultEventHandlerTask extends EventHandlerTask {
 		queue.add(msg);
 	}
 
-	public IntSet waitForOtherRanks(double time) {
+	public IntSet waitForOtherParts(double time) {
 
 		if (pattern != null && (isSyncTime() || cleanupState == CleanupState.LAST_RECEIVE)) {
-			return pattern.waitForOtherRanks(time);
+			return pattern.waitForOtherParts(time);
 		}
 
 		return LP.NO_NEIGHBORS;
@@ -114,8 +115,8 @@ public final class DefaultEventHandlerTask extends EventHandlerTask {
 	}
 
 	@Override
-	public void resetTask(int iteration) {
-		super.resetTask(iteration);
+	public void resetTask(int iteration, boolean resetHandler) {
+		super.resetTask(iteration, resetHandler);
 		this.cleanupState = CleanupState.BEFORE_CLEANUP;
 	}
 
