@@ -520,7 +520,7 @@ public class LineServiceManager {
                 Verify.verify(
                         serviceStartTime
                                 + stop.getDepartureOffset().seconds()
-                                > stopTaskBeginTime,
+                                >= stopTaskBeginTime, // offsets are latest times: arriving exactly on time is feasible
                         "It's not possible for vehicle %s to arrive at stop %s (link %s) in time.\n" +
                                 " According to schedule, departure should be at %s, but vehicle would only arrive at %s.\n" +
                                 " Previous stop task link is %s; route is %s",
