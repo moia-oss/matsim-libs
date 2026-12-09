@@ -42,9 +42,9 @@ public class LineServiceInsertionCostCalculator implements InsertionCostCalculat
         // only active line service insertions
         //
         if (lineServiceManager.getActiveLineServiceVehicles().containsKey(insertion.vehicleEntry.vehicle.getId())) {
-            if ((pickup.index < dropoff.index || allowOnDemand) &&
-                    // stop may only be extended
-                    (pickup.index > 0 || allowOnDemand)) {
+            InsertionDiagnostics.dump(drtRequest, insertion.vehicleEntry,
+                    lineServiceManager.getActiveLineServiceVehicles().get(insertion.vehicleEntry.vehicle.getId()).peek());
+            if (pickup.index < dropoff.index || allowOnDemand) {
                 if (pickup.previousWaypoint.getLink().getId().equals(drtRequest.getFromLink().getId()) || allowOnDemand) {
                     if (dropoff.previousWaypoint.getLink().getId().equals(drtRequest.getToLink().getId()) || allowOnDemand) {
 
@@ -178,18 +178,26 @@ public class LineServiceInsertionCostCalculator implements InsertionCostCalculat
                             }
                         }
 
-                        return delegate.calculate(drtRequest, insertion, detourTimeInfo);
+                        double cost = delegate.calculate(drtRequest, insertion, detourTimeInfo);
+                        InsertionDiagnostics.record(drtRequest, cost == INFEASIBLE_SOLUTION_COST
+                                ? InsertionDiagnostics.Reason.DELEGATE_INFEASIBLE : InsertionDiagnostics.Reason.FEASIBLE);
+                        return cost;
                     }
+                    InsertionDiagnostics.record(drtRequest, InsertionDiagnostics.Reason.DROPOFF_PREVIOUS_LINK_MISMATCH);
                     return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
                 }
+                InsertionDiagnostics.record(drtRequest, InsertionDiagnostics.Reason.PICKUP_PREVIOUS_LINK_MISMATCH);
                 return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
             } else {
+                InsertionDiagnostics.record(drtRequest, pickup.index >= dropoff.index
+                        ? InsertionDiagnostics.Reason.PICKUP_NOT_BEFORE_DROPOFF : InsertionDiagnostics.Reason.PICKUP_AT_INDEX_0);
                 return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
             }
         } else {
             if(mixed) {
                 return delegate.calculate(drtRequest, insertion, detourTimeInfo);
             } else {
+                InsertionDiagnostics.record(drtRequest, InsertionDiagnostics.Reason.VEHICLE_NOT_ACTIVE);
                  return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
             }
 

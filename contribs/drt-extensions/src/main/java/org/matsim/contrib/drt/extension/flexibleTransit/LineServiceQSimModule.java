@@ -50,6 +50,7 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
     private final boolean mixed;
 
     private final DvrpLoad requiredCapacity;
+    private final double leadTimeS;
 
     /**
      * //TODO add javadoc
@@ -60,7 +61,13 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
      * @param requiredCapacity The required vehicle capacity (disregarding occupancy!) in order to schedule a line service. Note that vehicle capacities can change over time.
      */
     public LineServiceQSimModule(DrtConfigGroup drtCfg, boolean allowOnDemand, boolean enforceMaxWait, boolean mixed, DvrpLoad requiredCapacity) {
+        this(drtCfg, allowOnDemand, enforceMaxWait, mixed, requiredCapacity, LineServiceManager.DEFAULT_LEAD_TIME_S);
+    }
+
+    /** @param leadTimeS seconds before its departure at which a line service is scheduled, see {@link LineServiceManager} */
+    public LineServiceQSimModule(DrtConfigGroup drtCfg, boolean allowOnDemand, boolean enforceMaxWait, boolean mixed, DvrpLoad requiredCapacity, double leadTimeS) {
         super(drtCfg.getMode());
+        this.leadTimeS = leadTimeS;
         this.drtCfg = drtCfg;
         this.allowOnDemand = allowOnDemand;
         this.enforceMaxWait = enforceMaxWait;
@@ -99,7 +106,8 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
                     getter.getModal(VehicleEntry.EntryFactory.class),
                     getter.getModal(Fleet.class),
                     getter.get(EventsManager.class),
-                    getter.getModal(DrtTaskFactory.class)
+                    getter.getModal(DrtTaskFactory.class),
+                    leadTimeS
                     );
                 })
         ).asEagerSingleton();

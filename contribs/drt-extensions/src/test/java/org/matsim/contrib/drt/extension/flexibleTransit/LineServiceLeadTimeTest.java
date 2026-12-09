@@ -1,0 +1,89 @@
+package org.matsim.contrib.drt.extension.flexibleTransit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ForkJoinPool;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.matsim.api.core.v01.Id;
+import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy;
+import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
+import org.matsim.contrib.dvrp.fleet.Fleet;
+import org.matsim.core.api.experimental.events.EventsManager;
+import org.matsim.pt.transitSchedule.TransitScheduleFactoryImpl;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
+import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
+
+/**
+ * The lead time is when {@link LineServiceManager#doSimStep} offers a line service to the vehicle selection: when
+ * {@code departure == now + lead}. Default 1800 s; a departure earlier than the lead (after the simulation start) is
+ * never offered. The selection strategy here refuses every service, which the manager reports with an exception, so
+ * "offered" is "doSimStep throws".
+ */
+class LineServiceLeadTimeTest {
+
+	private static final double EARLY_DEPARTURE = 480; // 00:08, earlier than the default lead of 1800 s
+
+	private final ForkJoinPool pool = new ForkJoinPool(1);
+
+	@AfterEach
+	void tearDown() {
+		pool.shutdown();
+	}
+
+	private LineServiceManager manager(double departure, Double leadTimeS) {
+		TransitScheduleFactory f = new TransitScheduleFactoryImpl();
+		TransitSchedule schedule = f.createTransitSchedule();
+		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(), "flex");
+		route.addDeparture(f.createDeparture(Id.create("d", Departure.class), departure));
+		TransitLine line = f.createTransitLine(Id.create("l", TransitLine.class));
+		line.addRoute(route);
+		schedule.addTransitLine(line);
+
+		FlexibleTransitVehicleSelectionStrategy refuseAll = (now, entries, chain) -> Optional.empty();
+		Fleet fleet = com.google.common.collect.ImmutableMap::<Id<DvrpVehicle>, DvrpVehicle>of;
+		return leadTimeS == null
+				? new LineServiceManager(schedule, refuseAll, null, null, null, pool, (v, now) -> null, fleet,
+				mock(EventsManager.class), null)
+				: new LineServiceManager(schedule, refuseAll, null, null, null, pool, (v, now) -> null, fleet,
+				mock(EventsManager.class), null, leadTimeS);
+	}
+
+	@Test
+	void theDefaultLeadIs1800Seconds() {
+		assertThat(LineServiceManager.DEFAULT_LEAD_TIME_S).isEqualTo(1800);
+		LineServiceManager manager = manager(3600, null);
+
+		manager.doSimStep(1799); // 1801 s ahead: not yet
+		assertThatThrownBy(() -> manager.doSimStep(1800)).hasMessageContaining("could not find a vehicle");
+	}
+
+	@Test
+	void aDepartureBeforeTheDefaultLeadIsNeverOffered() {
+		LineServiceManager manager = manager(EARLY_DEPARTURE, null);
+
+		for (int now = 0; now <= 600; now++) {
+			manager.doSimStep(now); // never throws: now + 1800 is already past the departure at 480 s
+		}
+	}
+
+	@Test
+	void aShorterLeadOffersTheEarlyDeparture() {
+		LineServiceManager manager = manager(EARLY_DEPARTURE, 480.0);
+
+		assertThatThrownBy(() -> manager.doSimStep(0)).hasMessageContaining("could not find a vehicle");
+	}
+
+	@Test
+	void aNegativeLeadIsRejected() {
+		assertThatThrownBy(() -> manager(480, -1.0)).isInstanceOf(IllegalArgumentException.class);
+	}
+}
