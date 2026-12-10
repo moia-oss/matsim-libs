@@ -28,6 +28,16 @@ import java.util.stream.Collectors;
 
 public class LineServiceManager {
 
+    /** Seconds before its departure at which a line service (chain) is scheduled on a vehicle. */
+    public static final double DEFAULT_LEAD_TIME_S = 1800;
+
+    /**
+     * See {@link #DEFAULT_LEAD_TIME_S}. A line service is scheduled when {@code departure time == now + leadTimeS}, so a
+     * departure earlier than the lead time (after the simulation start) is never scheduled. Requests can only be made
+     * to line services that are already scheduled. The comparison is exact: use whole seconds.
+     */
+    private final double leadTimeS;
+
     private final SortedSet<LineServiceChain> services;
     private final DrtTaskFactory taskFactory;
 
@@ -44,7 +54,17 @@ public class LineServiceManager {
     //TODO solve this via injection
     private final FlexibleTransitVehicleSelectionStrategy vehicleSelectionStrategy;
 
+    /** Line services are scheduled {@link #DEFAULT_LEAD_TIME_S} before their departure. */
     public LineServiceManager(TransitSchedule transitSchedule, FlexibleTransitVehicleSelectionStrategy insertionStrategy, Network network, TravelTime travelTime, LeastCostPathCalculator router, ForkJoinPool forkJoinPool, VehicleEntry.EntryFactory vehicleEntryFactory, Fleet fleet, EventsManager eventsManager, DrtTaskFactory taskFactory) {
+        this(transitSchedule, insertionStrategy, network, travelTime, router, forkJoinPool, vehicleEntryFactory, fleet, eventsManager, taskFactory, DEFAULT_LEAD_TIME_S);
+    }
+
+    /** @param leadTimeS seconds before its departure at which a line service is scheduled on a vehicle */
+    public LineServiceManager(TransitSchedule transitSchedule, FlexibleTransitVehicleSelectionStrategy insertionStrategy, Network network, TravelTime travelTime, LeastCostPathCalculator router, ForkJoinPool forkJoinPool, VehicleEntry.EntryFactory vehicleEntryFactory, Fleet fleet, EventsManager eventsManager, DrtTaskFactory taskFactory, double leadTimeS) {
+        if (!(leadTimeS >= 0)) {
+            throw new IllegalArgumentException("The line service lead time must be 0 or more seconds, but is " + leadTimeS);
+        }
+        this.leadTimeS = leadTimeS;
         this.taskFactory = taskFactory;
         this.network = network;
         this.travelTime = travelTime;
@@ -126,10 +146,10 @@ public class LineServiceManager {
 
         List<LineServiceChain> schedulableServiceChains = new ArrayList<>();
         for (LineServiceChain lineServiceChain : services) {
-            if (lineServiceChain.service().getDeparture().getDepartureTime() > now + 1800) {
+            if (lineServiceChain.service().getDeparture().getDepartureTime() > now + leadTimeS) {
                 break;
             }
-            if(lineServiceChain.service().getDeparture().getDepartureTime() == now + 1800) {
+            if(lineServiceChain.service().getDeparture().getDepartureTime() == now + leadTimeS) {
                 schedulableServiceChains.add(lineServiceChain);
             }
         }
