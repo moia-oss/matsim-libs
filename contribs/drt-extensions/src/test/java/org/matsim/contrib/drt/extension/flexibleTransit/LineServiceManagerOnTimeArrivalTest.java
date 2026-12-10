@@ -1,0 +1,158 @@
+package org.matsim.contrib.drt.extension.flexibleTransit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ForkJoinPool;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.matsim.api.core.v01.Coord;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.network.Link;
+import org.matsim.api.core.v01.network.Network;
+import org.matsim.api.core.v01.network.Node;
+import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy;
+import org.matsim.contrib.drt.optimizer.VehicleEntry;
+import org.matsim.contrib.drt.optimizer.Waypoint;
+import org.matsim.contrib.drt.schedule.DrtStayTask;
+import org.matsim.contrib.drt.schedule.DrtTaskFactory;
+import org.matsim.contrib.drt.schedule.DrtTaskFactoryImpl;
+import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
+import org.matsim.contrib.dvrp.fleet.Fleet;
+import org.matsim.contrib.dvrp.fleet.FleetSpecificationImpl;
+import org.matsim.contrib.dvrp.fleet.Fleets;
+import org.matsim.contrib.dvrp.fleet.ImmutableDvrpVehicleSpecification;
+import org.matsim.contrib.dvrp.load.IntegerLoadType;
+import org.matsim.contrib.dvrp.path.VrpPaths;
+import org.matsim.contrib.dvrp.schedule.Schedule;
+import org.matsim.core.api.experimental.events.EventsManager;
+import org.matsim.core.network.NetworkUtils;
+import org.matsim.core.router.costcalculators.OnlyTimeDependentTravelDisutility;
+import org.matsim.core.router.speedy.SpeedyALTFactory;
+import org.matsim.core.router.util.LeastCostPathCalculator;
+import org.matsim.core.router.util.TravelTime;
+import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
+import org.matsim.pt.transitSchedule.TransitScheduleFactoryImpl;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitRouteStop;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
+import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+
+/**
+ * Scheduling a line service whose offset to the second stop equals the drive time exactly: the vehicle arrives on
+ * time, which is feasible, so the line service is scheduled.
+ */
+class LineServiceManagerOnTimeArrivalTest {
+
+	private static final double LINE_DEPARTURE = 7200;
+	private static final double NOW = LINE_DEPARTURE - LineServiceManager.DEFAULT_LEAD_TIME_S;
+	private static final double SERVICE_END = 30 * 3600;
+
+	private final IntegerLoadType loadType = new IntegerLoadType("passengers");
+	private final TravelTime travelTime = new FreeSpeedTravelTime();
+	private final Network network = createNetwork();
+	private final LeastCostPathCalculator router = new SpeedyALTFactory().createPathCalculator(network,
+			new OnlyTimeDependentTravelDisutility(travelTime), travelTime);
+	private final DrtTaskFactory taskFactory = new DrtTaskFactoryImpl();
+	private final ForkJoinPool pool = new ForkJoinPool(1);
+
+	@AfterEach
+	void shutdown() {
+		pool.shutdown();
+	}
+
+	@Test
+	void arrivingExactlyAtTheDepartureOffsetIsFeasible() {
+		Link firstStopLink = link("0_1");
+		Link secondStopLink = link("1_2");
+		double driveTime = VrpPaths.calcAndCreatePath(firstStopLink, secondStopLink, LINE_DEPARTURE, router, travelTime)
+				.getTravelTime();
+
+		DvrpVehicle vehicle = createVehicle(firstStopLink);
+		Schedule schedule = vehicle.getSchedule();
+		DrtStayTask stay = taskFactory.createStayTask(vehicle, 0, SERVICE_END, firstStopLink);
+		schedule.addTask(stay);
+		schedule.nextTask();
+
+		VehicleEntry entry = new VehicleEntry(vehicle,
+				new Waypoint.Start(stay, firstStopLink, NOW, loadType.getEmptyLoad()),
+				com.google.common.collect.ImmutableList.of(), new double[] { 0, 0 }, List.of(), NOW);
+		Fleet fleet = () -> com.google.common.collect.ImmutableMap.of(vehicle.getId(), vehicle);
+		FlexibleTransitVehicleSelectionStrategy insertAtIndexZero = (now, entries, chain) -> Optional.of(
+				new FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion(entries.get(vehicle.getId()), 0, 0));
+
+		LineServiceManager manager = new LineServiceManager(createTransitSchedule(driveTime), insertAtIndexZero,
+				network, travelTime, router, pool, (v, now) -> v == vehicle ? entry : null, fleet,
+				mock(EventsManager.class), taskFactory);
+
+		manager.doSimStep(NOW);
+
+		List<FixedStopTask> lineStops = schedule.getTasks().stream().filter(FixedStopTask.class::isInstance)
+				.map(FixedStopTask.class::cast).toList();
+		assertThat(lineStops).hasSize(2);
+		assertThat(lineStops.getLast().getBeginTime()).isEqualTo(LINE_DEPARTURE + driveTime);
+	}
+
+	private DvrpVehicle createVehicle(Link depot) {
+		FleetSpecificationImpl fleetSpecification = new FleetSpecificationImpl();
+		fleetSpecification.addVehicleSpecification(ImmutableDvrpVehicleSpecification.newBuilder()
+				.id(Id.create("v1", DvrpVehicle.class))
+				.startLinkId(depot.getId())
+				.capacity(8)
+				.serviceBeginTime(0)
+				.serviceEndTime(SERVICE_END)
+				.build());
+		return Fleets.createDefaultFleet(fleetSpecification, s -> depot).getVehicles().values().iterator().next();
+	}
+
+	/** Two stops; the offsets of the second stop equal the drive time from the first. */
+	private TransitSchedule createTransitSchedule(double driveTime) {
+		TransitScheduleFactory f = new TransitScheduleFactoryImpl();
+		TransitSchedule schedule = f.createTransitSchedule();
+		TransitStopFacility s1 = f.createTransitStopFacility(Id.create("s1", TransitStopFacility.class),
+				new Coord(500, 0), false);
+		s1.setLinkId(link("0_1").getId());
+		TransitStopFacility s2 = f.createTransitStopFacility(Id.create("s2", TransitStopFacility.class),
+				new Coord(1500, 0), false);
+		s2.setLinkId(link("1_2").getId());
+		schedule.addStopFacility(s1);
+		schedule.addStopFacility(s2);
+
+		TransitRouteStop rs1 = f.createTransitRouteStop(s1, 0, 0);
+		TransitRouteStop rs2 = f.createTransitRouteStop(s2, driveTime, driveTime);
+		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(rs1, rs2), "flex");
+		Departure departure = f.createDeparture(Id.create("d", Departure.class), LINE_DEPARTURE);
+		route.addDeparture(departure);
+		TransitLine line = f.createTransitLine(Id.create("line", TransitLine.class));
+		line.addRoute(route);
+		schedule.addTransitLine(line);
+		return schedule;
+	}
+
+	/** Nodes 0..2 on a line, 1000 m apart, links in both directions, 10 m/s. */
+	private static Network createNetwork() {
+		Network network = NetworkUtils.createNetwork();
+		List<Node> nodes = new ArrayList<>();
+		for (int i = 0; i <= 2; i++) {
+			nodes.add(NetworkUtils.createAndAddNode(network, Id.createNodeId(i), new Coord(i * 1000, 0)));
+		}
+		for (int i = 0; i < 2; i++) {
+			NetworkUtils.createAndAddLink(network, Id.createLinkId(i + "_" + (i + 1)), nodes.get(i), nodes.get(i + 1),
+					1000, 10, 1000, 1);
+			NetworkUtils.createAndAddLink(network, Id.createLinkId((i + 1) + "_" + i), nodes.get(i + 1), nodes.get(i),
+					1000, 10, 1000, 1);
+		}
+		return network;
+	}
+
+	private Link link(String id) {
+		return network.getLinks().get(Id.createLinkId(id));
+	}
+}
