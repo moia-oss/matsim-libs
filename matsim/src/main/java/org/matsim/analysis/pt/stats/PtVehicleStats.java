@@ -1,0 +1,69 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.analysis.pt.stats;
+
+/** The columns of {@code pt_vehicle_stats.csv}, in file order. Columns named as in {@code drt_vehicle_stats} mean the same. */
+public enum PtVehicleStats implements StatsColumn {
+	/** Transit vehicles that served at least one departure (started by a TransitDriverStartsEvent). */
+	VEHICLES("vehicles"),
+	/** Scheduled departures served; turn-arounds ("Wenden") excluded. */
+	DEPARTURES("departures"),
+	/** Σ over vehicles (last driver arrival − first driver start) [s], layovers included, as in DRT. */
+	TOTAL_SERVICE_DURATION("totalServiceDuration"),
+	/** Σ over scheduled departures (driver arrival − driver start) [s]; layovers and turn-arounds excluded. */
+	TOTAL_REVENUE_DURATION("totalRevenueDuration"),
+	/** Σ length of links entered by transit vehicles [m]. */
+	TOTAL_DISTANCE("totalDistance"),
+	/** Σ length of links entered without passengers [m]. */
+	TOTAL_EMPTY_DISTANCE("totalEmptyDistance"),
+	/** totalEmptyDistance / totalDistance. */
+	EMPTY_RATIO("emptyRatio"),
+	/** Σ over entered links of length × passengers aboard [m]. */
+	TOTAL_PASSENGER_DISTANCE_TRAVELED("totalPassengerDistanceTraveled"),
+	/** totalDistance / vehicles [m]. */
+	AVERAGE_DRIVEN_DISTANCE("averageDrivenDistance"),
+	/** totalEmptyDistance / vehicles [m]. */
+	AVERAGE_EMPTY_DISTANCE("averageEmptyDistance"),
+	/** totalPassengerDistanceTraveled / vehicles [m]. */
+	AVERAGE_PASSENGER_DISTANCE_TRAVELED("averagePassengerDistanceTraveled"),
+	/** totalPassengerDistanceTraveled / totalDistance: mean occupancy per vehicle-km. */
+	D_P_D_T("d_p/d_t"),
+	/** totalDistance / (rides × directDistance_m_mean): vehicle-km per direct passenger-km, as in DRT. */
+	L_DET("l_det"),
+	/** Σ over entered links of length × capacity (seats + standing room) [m]. */
+	TOTAL_SEAT_DISTANCE("totalSeatDistance"),
+	/** totalPassengerDistanceTraveled / totalSeatDistance. */
+	LOAD_FACTOR("loadFactor"),
+	/** Mean delay [s] of VehicleArrivesAtFacilityEvents against the schedule; undefined delays skipped. */
+	ARRIVAL_DELAY_MEAN("arrivalDelay_mean"),
+	/** Mean delay [s] of VehicleDepartsAtFacilityEvents against the schedule; undefined delays skipped. */
+	DEPARTURE_DELAY_MEAN("departureDelay_mean");
+
+	private final String header;
+
+	PtVehicleStats(String header) {
+		this.header = header;
+	}
+
+	@Override
+	public String header() {
+		return header;
+	}
+}

@@ -50,6 +50,7 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 
 	private static final String INSISTING_ON_USING_DEPRECATED_ATTRIBUTE_FILE = "insistingOnUsingDeprecatedAttributeFiles" ;
 	private static final String USING_TRANSIT_IN_MOBSIM = "usingTransitInMobsim" ;
+	private static final String WRITE_PT_STATS = "writePtStats";
 
 	public enum TransitRoutingAlgorithmType {@Deprecated DijkstraBased, SwissRailRaptor}
 
@@ -111,6 +112,8 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 		comments.put(TRANSIT_STOPS_ATTRIBUTES, "Optional input file containing additional attributes for transit stop facilities, stored as ObjectAttributes.");
 		comments.put(USE_TRANSIT, "Set this parameter to true if transit should be simulated, false if not.");
 		comments.put(ROUTINGALGORITHM_TYPE, "The type of transit routing algorithm used, may have the values: " + Arrays.toString(TransitRoutingAlgorithmType.values()));
+		comments.put(WRITE_PT_STATS, "If true (default) and transit is simulated in the mobsim, pt_customer_stats.csv and pt_vehicle_stats.csv " +
+				"get one row per iteration, the counterparts of the DRT stats files. Routes one car path per pt trip and travel time bin.");
 
 		comments.put( SCHEDULE_CRS , "The Coordinates Reference System in which the coordinates are expressed in the input file." +
 				" At import, the coordinates will be converted to the coordinate system defined in \"global\", and will" +
@@ -226,6 +229,16 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 	@StringGetter( USING_TRANSIT_IN_MOBSIM )
 	public final boolean isUsingTransitInMobsim(){
 		return usingTransitInMobsim ;
+	}
+
+	private boolean writePtStats = true;
+	@StringSetter( WRITE_PT_STATS )
+	public final void setWritePtStats( boolean val ) {
+		writePtStats = val;
+	}
+	@StringGetter( WRITE_PT_STATS )
+	public final boolean isWritePtStats() {
+		return writePtStats;
 	}
 
 	@StringSetter(INSISTING_ON_USING_DEPRECATED_ATTRIBUTE_FILE)
