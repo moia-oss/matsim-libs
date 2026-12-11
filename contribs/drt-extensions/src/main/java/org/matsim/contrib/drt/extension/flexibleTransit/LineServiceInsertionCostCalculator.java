@@ -43,8 +43,8 @@ public class LineServiceInsertionCostCalculator implements InsertionCostCalculat
         //
         if (lineServiceManager.getActiveLineServiceVehicles().containsKey(insertion.vehicleEntry.vehicle.getId())) {
             if ((pickup.index < dropoff.index || allowOnDemand) &&
-                    // stop may only be extended
-                    (pickup.index > 0 || allowOnDemand)) {
+                    // at a mandatory stop the stop task may only be extended (merge), also the ongoing one at index 0
+                    (allowOnDemand || StopMerge.pickupMergesIntoExistingStop(drtRequest, pickup, insertion.vehicleEntry))) {
                 if (pickup.previousWaypoint.getLink().getId().equals(drtRequest.getFromLink().getId()) || allowOnDemand) {
                     if (dropoff.previousWaypoint.getLink().getId().equals(drtRequest.getToLink().getId()) || allowOnDemand) {
 
@@ -65,6 +65,8 @@ public class LineServiceInsertionCostCalculator implements InsertionCostCalculat
 
                             if (puFixedStop) {
                                 // is a fixed stop
+                                // TODO (MOB-1751): only a merge into an existing stop task (StopMerge), as without on-demand
+                                //  insertions; changes the Kelheim baseline (19 of 148 rides), so done with the segment filter
                                 if (!pickup.previousWaypoint.getLink().getId().equals(drtRequest.getFromLink().getId())) {
                                     return INFEASIBLE_SOLUTION_COST;
                                 }
