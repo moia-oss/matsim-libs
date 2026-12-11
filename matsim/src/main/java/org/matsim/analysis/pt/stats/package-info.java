@@ -6,8 +6,8 @@
  * <ul>
  * <li>Delimiter: {@code global.defaultDelimiter} (default {@code ;}). One header line, then one row per iteration.</li>
  * <li>First columns {@code runId} ({@code NA} without a run id) and {@code iteration}, then the columns of
- * {@link org.matsim.analysis.pt.stats.PtCustomerStats.Column} or {@link org.matsim.analysis.pt.stats.PtVehicleStats.Column}
- * in enum order. Each constant documents its calculation.</li>
+ * {@link org.matsim.analysis.pt.stats.PtCustomerStats} or {@link org.matsim.analysis.pt.stats.PtVehicleStats} in enum
+ * order. Each constant documents its calculation.</li>
  * <li>Numbers with at most two decimals, US notation, no grouping; {@code NaN} where a mean has no values.</li>
  * <li>Read back with {@link org.matsim.analysis.pt.stats.PtStatsCsv#readCustomerStats} and
  * {@link org.matsim.analysis.pt.stats.PtStatsCsv#readVehicleStats}.</li>

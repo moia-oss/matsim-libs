@@ -26,8 +26,13 @@ import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.utils.misc.StatisticsUtils;
 
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.ToDoubleFunction;
+
+import static org.matsim.analysis.pt.stats.PtCustomerStats.*;
+import static org.matsim.analysis.pt.stats.PtVehicleStats.*;
 
 /** Turns the records of one iteration into one row of each stats file. */
 public final class PtStatsSummaries {
@@ -38,7 +43,7 @@ public final class PtStatsSummaries {
 	private PtStatsSummaries() {
 	}
 
-	public record Rows(PtCustomerStats customerStats, PtVehicleStats vehicleStats) {
+	public record Rows(StatsRow<PtCustomerStats> customerStats, StatsRow<PtVehicleStats> vehicleStats) {
 	}
 
 	/**
@@ -50,7 +55,7 @@ public final class PtStatsSummaries {
 	 */
 	public static Rows summarize(PtStatsData data, Network network, Network carNetwork, @Nullable TravelTime carTravelTime,
 								 LeastCostPathCalculatorFactory routerFactory, double timeBinSize) {
-		PtCustomerStats customerStats = customerStats(data,
+		StatsRow<PtCustomerStats> customerStats = customerStats(data,
 			CarDirectDistance.forTrips(network, carNetwork, carTravelTime, routerFactory, timeBinSize));
 		return new Rows(customerStats, vehicleStats(data, customerStats));
 	}
@@ -58,7 +63,7 @@ public final class PtStatsSummaries {
 	/**
 	 * @param directDistance car shortest-path distance of a completed trip
 	 */
-	static PtCustomerStats customerStats(PtStatsData data, ToDoubleFunction<PtTripRecord> directDistance) {
+	static StatsRow<PtCustomerStats> customerStats(PtStatsData data, ToDoubleFunction<PtTripRecord> directDistance) {
 		List<PtTripRecord> completed = data.trips().stream().filter(PtTripRecord::completed).toList();
 
 		DescriptiveStatistics waits = new DescriptiveStatistics();
@@ -89,18 +94,35 @@ public final class PtStatsSummaries {
 		int denied = data.trips().stream().mapToInt(PtTripRecord::deniedBoardings).sum();
 		int stuck = data.trips().size() - rides;
 
-		return new PtCustomerStats(rides, legs, transfers.getMean(),
-			waits.getMean(), waits.getMax(), waits.getPercentile(95), waits.getPercentile(75), waits.getPercentile(50),
-			StatisticsUtils.percentageBelow(waits, TEN_MINUTES), StatisticsUtils.percentageBelow(waits, FIFTEEN_MINUTES),
-			transferWaits.getMean(), transferWaits.getMax(), transferWaits.getPercentile(95), transferWaits.getPercentile(50),
-			inVehicleTimes.getMean(), distances.getMean(), directDistances.getMean(), travelTimes.getMean(),
-			// as in DRT: all fare income, divided by served rides (by 1 without rides)
-			data.fareSum() / (rides == 0 ? 1 : rides),
-			denied, (double) denied / (boardings + denied),
-			stuck, (double) stuck / (rides + stuck));
+		Map<PtCustomerStats, Double> row = new EnumMap<>(PtCustomerStats.class);
+		row.put(RIDES, (double) rides);
+		row.put(LEGS, (double) legs);
+		row.put(TRANSFERS_MEAN, transfers.getMean());
+		row.put(WAIT_AVERAGE, waits.getMean());
+		row.put(WAIT_MAX, waits.getMax());
+		row.put(WAIT_P95, waits.getPercentile(95));
+		row.put(WAIT_P75, waits.getPercentile(75));
+		row.put(WAIT_MEDIAN, waits.getPercentile(50));
+		row.put(PERCENTAGE_WT_BELOW_10, StatisticsUtils.percentageBelow(waits, TEN_MINUTES));
+		row.put(PERCENTAGE_WT_BELOW_15, StatisticsUtils.percentageBelow(waits, FIFTEEN_MINUTES));
+		row.put(TRANSFER_WAIT_AVERAGE, transferWaits.getMean());
+		row.put(TRANSFER_WAIT_MAX, transferWaits.getMax());
+		row.put(TRANSFER_WAIT_P95, transferWaits.getPercentile(95));
+		row.put(TRANSFER_WAIT_MEDIAN, transferWaits.getPercentile(50));
+		row.put(IN_VEHICLE_TRAVEL_TIME_MEAN, inVehicleTimes.getMean());
+		row.put(DISTANCE_M_MEAN, distances.getMean());
+		row.put(DIRECT_DISTANCE_M_MEAN, directDistances.getMean());
+		row.put(TOTAL_TRAVEL_TIME_MEAN, travelTimes.getMean());
+		// as in DRT: all fare income, divided by served rides (by 1 without rides)
+		row.put(FARE_ALL_REFERENCES_MEAN, data.fareSum() / (rides == 0 ? 1 : rides));
+		row.put(DENIED_BOARDINGS, (double) denied);
+		row.put(DENIED_BOARDING_RATE, (double) denied / (boardings + denied));
+		row.put(STUCK, (double) stuck);
+		row.put(STUCK_RATE, (double) stuck / (rides + stuck));
+		return StatsRow.of(PtCustomerStats.class, row);
 	}
 
-	static PtVehicleStats vehicleStats(PtStatsData data, PtCustomerStats customerStats) {
+	static StatsRow<PtVehicleStats> vehicleStats(PtStatsData data, StatsRow<PtCustomerStats> customerStats) {
 		DescriptiveStatistics driven = new DescriptiveStatistics();
 		DescriptiveStatistics empty = new DescriptiveStatistics();
 		DescriptiveStatistics passengerDistance = new DescriptiveStatistics();
@@ -118,14 +140,25 @@ public final class PtStatsSummaries {
 			departures += vehicle.departures();
 		}
 
+		Map<PtVehicleStats, Double> row = new EnumMap<>(PtVehicleStats.class);
+		row.put(VEHICLES, (double) data.vehicles().size());
+		row.put(DEPARTURES, (double) departures);
+		row.put(TOTAL_SERVICE_DURATION, serviceDuration);
+		row.put(TOTAL_REVENUE_DURATION, revenueDuration);
+		row.put(TOTAL_DISTANCE, driven.getSum());
+		row.put(TOTAL_EMPTY_DISTANCE, empty.getSum());
+		row.put(EMPTY_RATIO, empty.getSum() / driven.getSum());
+		row.put(TOTAL_PASSENGER_DISTANCE_TRAVELED, passengerDistance.getSum());
+		row.put(AVERAGE_DRIVEN_DISTANCE, driven.getMean());
+		row.put(AVERAGE_EMPTY_DISTANCE, empty.getMean());
+		row.put(AVERAGE_PASSENGER_DISTANCE_TRAVELED, passengerDistance.getMean());
+		row.put(D_P_D_T, passengerDistance.getSum() / driven.getSum());
 		// l_det = totalDistance / Σ directDistance, written as in DRT: driven / (rides * directDistance_m_mean)
-		double detour = driven.getSum() / (customerStats.rides() * customerStats.directDistanceMean_m());
-
-		return new PtVehicleStats(data.vehicles().size(), departures, serviceDuration, revenueDuration,
-			driven.getSum(), empty.getSum(), empty.getSum() / driven.getSum(), passengerDistance.getSum(),
-			driven.getMean(), empty.getMean(), passengerDistance.getMean(),
-			passengerDistance.getSum() / driven.getSum(), detour,
-			seatDistance, passengerDistance.getSum() / seatDistance,
-			data.arrivalDelays().mean(), data.departureDelays().mean());
+		row.put(L_DET, driven.getSum() / (customerStats.get(RIDES) * customerStats.get(DIRECT_DISTANCE_M_MEAN)));
+		row.put(TOTAL_SEAT_DISTANCE, seatDistance);
+		row.put(LOAD_FACTOR, passengerDistance.getSum() / seatDistance);
+		row.put(ARRIVAL_DELAY_MEAN, data.arrivalDelays().mean());
+		row.put(DEPARTURE_DELAY_MEAN, data.departureDelays().mean());
+		return StatsRow.of(PtVehicleStats.class, row);
 	}
 }

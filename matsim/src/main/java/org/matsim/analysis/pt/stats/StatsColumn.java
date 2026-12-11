@@ -19,9 +19,7 @@
 
 package org.matsim.analysis.pt.stats;
 
-/** One column of a stats CSV: its header and how to read its value from a row. */
-interface StatsColumn<R> {
+/** A column of a stats file, implemented by the column enums; the enum order is the column order. */
+public interface StatsColumn {
 	String header();
-
-	double value(R row);
 }

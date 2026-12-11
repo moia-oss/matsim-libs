@@ -53,19 +53,19 @@ class PtStatsModuleIT {
 		controler.run();
 
 		String delimiter = config.global().getDefaultDelimiter();
-		List<PtStatsCsv.Row<PtCustomerStats>> customerRows =
+		List<PtStatsCsv.Line<PtCustomerStats>> customerLines =
 			PtStatsCsv.readCustomerStats(Path.of(controler.getControllerIO().getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE)), delimiter);
-		List<PtStatsCsv.Row<PtVehicleStats>> vehicleRows =
+		List<PtStatsCsv.Line<PtVehicleStats>> vehicleLines =
 			PtStatsCsv.readVehicleStats(Path.of(controler.getControllerIO().getOutputFilename(PtStatsCsv.VEHICLE_STATS_FILE)), delimiter);
 
-		assertThat(customerRows).extracting(PtStatsCsv.Row::iteration).containsExactly(0, 1);
-		assertThat(vehicleRows).extracting(PtStatsCsv.Row::iteration).containsExactly(0, 1);
+		assertThat(customerLines).extracting(PtStatsCsv.Line::iteration).containsExactly(0, 1);
+		assertThat(vehicleLines).extracting(PtStatsCsv.Line::iteration).containsExactly(0, 1);
 		// independent of the collector: the selected plans at the end are the ones executed in the last iteration
 		DefaultAnalysisMainModeIdentifier mainMode = new DefaultAnalysisMainModeIdentifier();
 		long executedPtTrips = scenario.getPopulation().getPersons().values().stream()
 			.flatMap(person -> TripStructureUtils.getTrips(person.getSelectedPlan()).stream())
 			.filter(trip -> TransportMode.pt.equals(mainMode.identifyMainMode(trip.getTripElements())))
 			.count();
-		assertThat(customerRows.getLast().stats().rides()).isEqualTo(executedPtTrips);
+		assertThat(customerLines.getLast().stats().get(PtCustomerStats.RIDES)).isEqualTo(executedPtTrips);
 	}
 }

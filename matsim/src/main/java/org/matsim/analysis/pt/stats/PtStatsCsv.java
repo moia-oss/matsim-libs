@@ -31,11 +31,10 @@ import java.nio.file.Path;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Function;
-import java.util.function.ToDoubleFunction;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -52,24 +51,30 @@ public final class PtStatsCsv {
 	private static final String RUN_ID = "runId";
 	private static final String ITERATION = "iteration";
 
-	/** One row of a stats file. */
-	public record Row<R>(String runId, int iteration, R stats) {
+	/** One line of a stats file. */
+	public record Line<C extends Enum<C> & StatsColumn>(String runId, int iteration, StatsRow<C> stats) {
 	}
 
 	private PtStatsCsv() {
 	}
 
-	public static List<Row<PtCustomerStats>> readCustomerStats(Path file, String delimiter) {
-		return read(file, delimiter, PtCustomerStats.Column.values(), PtCustomerStats::fromColumns);
+	public static List<Line<PtCustomerStats>> readCustomerStats(Path file, String delimiter) {
+		return read(file, delimiter, PtCustomerStats.class);
 	}
 
-	public static List<Row<PtVehicleStats>> readVehicleStats(Path file, String delimiter) {
-		return read(file, delimiter, PtVehicleStats.Column.values(), PtVehicleStats::fromColumns);
+	public static List<Line<PtVehicleStats>> readVehicleStats(Path file, String delimiter) {
+		return read(file, delimiter, PtVehicleStats.class);
+	}
+
+	/** Adds one row to each file; writes the header first if a file does not exist yet. */
+	public static void appendRows(String customerStatsFile, String vehicleStatsFile, String delimiter, @Nullable String runId, int iteration,
+								  PtStatsSummaries.Rows rows) {
+		append(customerStatsFile, delimiter, runId, iteration, PtCustomerStats.class, rows.customerStats());
+		append(vehicleStatsFile, delimiter, runId, iteration, PtVehicleStats.class, rows.vehicleStats());
 	}
 
 	/** Fails if the header is not exactly the one this version writes. */
-	private static <R, C extends StatsColumn<R>> List<Row<R>> read(Path file, String delimiter, C[] columns,
-																	 Function<ToDoubleFunction<C>, R> factory) {
+	private static <C extends Enum<C> & StatsColumn> List<Line<C>> read(Path file, String delimiter, Class<C> type) {
 		List<String> lines;
 		try (BufferedReader reader = IOUtils.getBufferedReader(file.toString())) {
 			lines = reader.lines().toList();
@@ -81,53 +86,48 @@ public final class PtStatsCsv {
 		}
 		Pattern split = Pattern.compile(Pattern.quote(delimiter));
 		List<String> header = List.of(split.split(lines.getFirst(), -1));
-		if (!header.equals(header(columns))) {
-			throw new IllegalStateException(file + ": unexpected header " + header + ", expected " + header(columns));
+		if (!header.equals(header(type))) {
+			throw new IllegalStateException(file + ": unexpected header " + header + ", expected " + header(type));
 		}
-		List<Row<R>> rows = new ArrayList<>();
+		C[] columns = type.getEnumConstants();
+		List<Line<C>> result = new ArrayList<>();
 		for (String line : lines.subList(1, lines.size())) {
 			String[] cells = split.split(line, -1);
 			if (cells.length != header.size()) {
 				throw new IllegalStateException(file + ": row has " + cells.length + " cells, header " + header.size() + ": " + line);
 			}
-			// columns follow runId and iteration, in enum order
-			R stats = factory.apply(column -> Double.parseDouble(cells[2 + ((Enum<?>) column).ordinal()]));
-			rows.add(new Row<>(cells[0], Integer.parseInt(cells[1]), stats));
+			Map<C, Double> values = new EnumMap<>(type);
+			for (int i = 0; i < columns.length; i++) {
+				values.put(columns[i], Double.parseDouble(cells[2 + i])); // after runId and iteration
+			}
+			result.add(new Line<>(cells[0], Integer.parseInt(cells[1]), StatsRow.of(type, values)));
 		}
-		return rows;
+		return result;
 	}
 
-	/** Adds one row to each file; writes the header first if a file does not exist yet. */
-	public static void appendRows(String customerStatsFile, String vehicleStatsFile, String delimiter, @Nullable String runId, int iteration,
-								  PtStatsSummaries.Rows rows) {
-		appendRow(customerStatsFile, delimiter, runId, iteration, PtCustomerStats.Column.values(), rows.customerStats());
-		appendRow(vehicleStatsFile, delimiter, runId, iteration, PtVehicleStats.Column.values(), rows.vehicleStats());
-	}
-
-	private static <R> void appendRow(String file, String delimiter, String runId, int iteration, StatsColumn<R>[] columns, R row) {
+	private static <C extends Enum<C> & StatsColumn> void append(String file, String delimiter, @Nullable String runId, int iteration,
+																	Class<C> type, StatsRow<C> row) {
 		boolean newFile = !new File(file).exists();
 		try (BufferedWriter writer = IOUtils.getAppendingBufferedWriter(file)) {
 			if (newFile) {
-				writer.write(line(delimiter, header(columns)));
+				writer.write(line(delimiter, header(type)));
 			}
-			writer.write(line(delimiter, values(runId, iteration, columns, row)));
+			writer.write(line(delimiter, values(runId, iteration, type, row)));
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
 	}
 
-	private static List<String> header(StatsColumn<?>[] columns) {
+	private static List<String> header(Class<? extends StatsColumn> type) {
 		List<String> cells = new ArrayList<>(List.of(RUN_ID, ITERATION));
-		Arrays.stream(columns).map(StatsColumn::header).forEach(cells::add);
+		for (StatsColumn column : type.getEnumConstants()) {
+			cells.add(column.header());
+		}
 		return cells;
 	}
 
-	/** At most two decimals, as in DRT; NaN and infinities in Java notation so that they can be read back. */
-	private static String format(DecimalFormat format, double value) {
-		return Double.isFinite(value) ? format.format(value) : Double.toString(value);
-	}
-
-	private static <R> List<String> values(String runId, int iteration, StatsColumn<R>[] columns, R row) {
+	private static <C extends Enum<C> & StatsColumn> List<String> values(@Nullable String runId, int iteration, Class<C> type,
+																		   StatsRow<C> row) {
 		DecimalFormat format = new DecimalFormat();
 		format.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
 		format.setMinimumIntegerDigits(1);
@@ -135,7 +135,11 @@ public final class PtStatsCsv {
 		format.setGroupingUsed(false);
 
 		List<String> cells = new ArrayList<>(List.of(runId == null ? NO_RUN_ID : runId, Integer.toString(iteration)));
-		Arrays.stream(columns).map(column -> format(format, column.value(row))).forEach(cells::add);
+		for (C column : type.getEnumConstants()) {
+			double value = row.get(column);
+			// at most two decimals, as in DRT; NaN and infinities in Java notation so that they can be read back
+			cells.add(Double.isFinite(value) ? format.format(value) : Double.toString(value));
+		}
 		return cells;
 	}
 
