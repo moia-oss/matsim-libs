@@ -1,0 +1,366 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.analysis.pt.stats;
+
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.events.*;
+import org.matsim.api.core.v01.events.handler.*;
+import org.matsim.api.core.v01.network.Link;
+import org.matsim.api.core.v01.network.Network;
+import org.matsim.api.core.v01.population.Leg;
+import org.matsim.api.core.v01.population.Person;
+import org.matsim.core.api.experimental.events.AgentWaitingForPtEvent;
+import org.matsim.core.api.experimental.events.BoardingDeniedEvent;
+import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
+import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
+import org.matsim.core.api.experimental.events.handler.AgentWaitingForPtEventHandler;
+import org.matsim.core.api.experimental.events.handler.BoardingDeniedEventHandler;
+import org.matsim.core.api.experimental.events.handler.VehicleArrivesAtFacilityEventHandler;
+import org.matsim.core.api.experimental.events.handler.VehicleDepartsAtFacilityEventHandler;
+import org.matsim.core.mobsim.qsim.pt.AbstractTransitDriverAgent;
+import org.matsim.core.population.PopulationUtils;
+import org.matsim.core.router.AnalysisMainModeIdentifier;
+import org.matsim.core.router.StageActivityTypeIdentifier;
+import org.matsim.core.router.TripStructureUtils;
+import org.matsim.vehicles.Vehicle;
+import org.matsim.vehicles.VehicleCapacity;
+import org.matsim.vehicles.Vehicles;
+
+import java.util.*;
+
+/**
+ * Collects per-trip and per-vehicle transit records from the events of one iteration. Shared by the per-iteration
+ * {@link PtStatsControllerListener} and the post-processing command, so both derive the stats the same way.
+ * <p>
+ * A trip runs from the first departure after a non-stage activity to the next non-stage activity. It is kept if the
+ * {@link AnalysisMainModeIdentifier} maps its legs to one of the transit modes. Transit vehicles are those a
+ * {@link TransitDriverStartsEvent} has started.
+ */
+public final class PtStatsCollector implements PersonDepartureEventHandler, PersonArrivalEventHandler, ActivityStartEventHandler,
+	PersonStuckEventHandler, AgentWaitingForPtEventHandler, BoardingDeniedEventHandler, PersonEntersVehicleEventHandler,
+	PersonLeavesVehicleEventHandler, PersonContinuesInVehicleEventHandler, LinkEnterEventHandler, TransitDriverStartsEventHandler, VehicleArrivesAtFacilityEventHandler,
+	VehicleDepartsAtFacilityEventHandler, PersonMoneyEventHandler {
+
+	private final Network network;
+	private final Vehicles transitVehicles;
+	private final AnalysisMainModeIdentifier mainModeIdentifier;
+	private final Set<String> transitModes;
+
+	private final Map<Id<Person>, TripState> tripsInProgress = new HashMap<>();
+	private final Map<Id<Person>, VehicleState> vehicleByDriver = new HashMap<>();
+	private final Map<Id<Vehicle>, VehicleState> vehicles = new LinkedHashMap<>();
+	private final List<PtTripRecord> trips = new ArrayList<>();
+	private double fareSum;
+	private double arrivalDelaySum;
+	private long arrivalDelayCount;
+	private double departureDelaySum;
+	private long departureDelayCount;
+
+	/**
+	 * @param transitModes main modes that count as transit, and transaction partners whose money counts as transit fare
+	 */
+	public PtStatsCollector(Network network, Vehicles transitVehicles, AnalysisMainModeIdentifier mainModeIdentifier, Set<String> transitModes) {
+		this.network = network;
+		this.transitVehicles = transitVehicles;
+		this.mainModeIdentifier = mainModeIdentifier;
+		this.transitModes = Set.copyOf(transitModes);
+	}
+
+	@Override
+	public void reset(int iteration) {
+		tripsInProgress.clear();
+		vehicleByDriver.clear();
+		vehicles.clear();
+		trips.clear();
+		fareSum = 0;
+		arrivalDelaySum = 0;
+		arrivalDelayCount = 0;
+		departureDelaySum = 0;
+		departureDelayCount = 0;
+	}
+
+	/** Call after the last event of the iteration. Trips still in progress are not included. */
+	public PtStatsData getData() {
+		List<PtVehicleRecord> vehicleRecords = vehicles.values().stream().map(VehicleState::toRecord).toList();
+		return new PtStatsData(List.copyOf(trips), vehicleRecords, fareSum, new PtStatsData.Delays(arrivalDelaySum, arrivalDelayCount),
+			new PtStatsData.Delays(departureDelaySum, departureDelayCount));
+	}
+
+	// ---- transit vehicles ----
+
+	@Override
+	public void handleEvent(TransitDriverStartsEvent event) {
+		VehicleState vehicle = vehicle(event.getVehicleId());
+		boolean turnAround = event.getTransitLineId().toString().equals(AbstractTransitDriverAgent.TURN_AROUND_ID);
+		vehicle.startDeparture(event.getTime(), !turnAround);
+		vehicleByDriver.put(event.getDriverId(), vehicle);
+	}
+
+	private VehicleState vehicle(Id<Vehicle> vehicleId) {
+		return vehicles.computeIfAbsent(vehicleId, id -> new VehicleState(id, capacity(id)));
+	}
+
+	private int capacity(Id<Vehicle> vehicleId) {
+		Vehicle vehicle = transitVehicles.getVehicles().get(vehicleId);
+		if (vehicle == null) {
+			throw new IllegalStateException("Transit vehicle " + vehicleId + " started by a transit driver is not in the transit vehicles");
+		}
+		VehicleCapacity capacity = vehicle.getType().getCapacity();
+		return capacity.getSeats() + capacity.getStandingRoom();
+	}
+
+	@Override
+	public void handleEvent(LinkEnterEvent event) {
+		VehicleState vehicle = vehicles.get(event.getVehicleId());
+		if (vehicle == null) {
+			return; // not a transit vehicle
+		}
+		double length = network.getLinks().get(event.getLinkId()).getLength();
+		vehicle.drive(length);
+		for (TripState passenger : vehicle.passengers) {
+			passenger.legDistance += length;
+		}
+	}
+
+	@Override
+	public void handleEvent(VehicleArrivesAtFacilityEvent event) {
+		if (Double.isFinite(event.getDelay())) {
+			arrivalDelaySum += event.getDelay();
+			arrivalDelayCount++;
+		}
+	}
+
+	@Override
+	public void handleEvent(VehicleDepartsAtFacilityEvent event) {
+		if (Double.isFinite(event.getDelay())) {
+			departureDelaySum += event.getDelay();
+			departureDelayCount++;
+		}
+	}
+
+	// ---- passengers ----
+
+	@Override
+	public void handleEvent(PersonDepartureEvent event) {
+		if (vehicleByDriver.containsKey(event.getPersonId())) {
+			return;
+		}
+		TripState trip = tripsInProgress.computeIfAbsent(event.getPersonId(),
+			id -> new TripState(id, event.getTime(), event.getLinkId()));
+		Leg leg = PopulationUtils.createLeg(event.getLegMode());
+		TripStructureUtils.setRoutingMode(leg, event.getRoutingMode());
+		trip.legs.add(leg);
+	}
+
+	@Override
+	public void handleEvent(AgentWaitingForPtEvent event) {
+		requireTrip(event.getPersonId(), event).waitStartTime = event.getTime();
+	}
+
+	@Override
+	public void handleEvent(BoardingDeniedEvent event) {
+		requireTrip(event.getPersonId(), event).deniedBoardings++;
+	}
+
+	@Override
+	public void handleEvent(PersonEntersVehicleEvent event) {
+		VehicleState vehicle = vehicles.get(event.getVehicleId());
+		if (vehicle == null || vehicleByDriver.containsKey(event.getPersonId())) {
+			return; // not a transit vehicle, or its driver
+		}
+		TripState trip = requireTrip(event.getPersonId(), event);
+		trip.boardings++;
+		trip.boardingTime = event.getTime();
+		trip.legDistance = 0;
+		trip.board(vehicle);
+	}
+
+	/**
+	 * A chained departure: the passenger stays seated while the ride goes on as another vehicle. It is the same leg, so
+	 * no boarding or wait. The event can come before the new vehicle's driver starts.
+	 */
+	@Override
+	public void handleEvent(PersonContinuesInVehicleEvent event) {
+		TripState trip = requireTrip(event.getPersonId(), event);
+		trip.alight();
+		trip.board(vehicle(event.getVehicleId()));
+	}
+
+	@Override
+	public void handleEvent(PersonLeavesVehicleEvent event) {
+		VehicleState vehicle = vehicles.get(event.getVehicleId());
+		if (vehicle == null || vehicleByDriver.containsKey(event.getPersonId())) {
+			return;
+		}
+		TripState trip = requireTrip(event.getPersonId(), event);
+		if (trip.vehicle != vehicle) {
+			throw new IllegalStateException(event.getPersonId() + " left transit vehicle " + event.getVehicleId() + " without being in it: " + event);
+		}
+		trip.alight();
+		trip.ptLegs.add(new PtLegRecord(trip.waitStartTime, trip.boardingTime, event.getTime(), trip.legDistance));
+		trip.waitStartTime = Double.NaN;
+	}
+
+	@Override
+	public void handleEvent(PersonArrivalEvent event) {
+		VehicleState vehicle = vehicleByDriver.get(event.getPersonId());
+		if (vehicle != null) {
+			vehicle.endDeparture(event.getTime());
+			return;
+		}
+		TripState trip = tripsInProgress.get(event.getPersonId());
+		if (trip != null) {
+			trip.arrivalTime = event.getTime();
+			trip.arrivalLinkId = event.getLinkId();
+		}
+	}
+
+	@Override
+	public void handleEvent(ActivityStartEvent event) {
+		if (StageActivityTypeIdentifier.isStageActivity(event.getActType())) {
+			return;
+		}
+		TripState trip = tripsInProgress.remove(event.getPersonId());
+		if (trip != null) {
+			finish(trip, true);
+		}
+	}
+
+	@Override
+	public void handleEvent(PersonStuckEvent event) {
+		TripState trip = tripsInProgress.remove(event.getPersonId());
+		if (trip != null) {
+			trip.alight();
+			finish(trip, false);
+		}
+	}
+
+	@Override
+	public void handleEvent(PersonMoneyEvent event) {
+		if (event.getTransactionPartner() != null && transitModes.contains(event.getTransactionPartner())) {
+			// the person pays, so the amount is negative; for the operator it is income
+			fareSum -= event.getAmount();
+		}
+	}
+
+	private void finish(TripState trip, boolean completed) {
+		if (!transitModes.contains(mainModeIdentifier.identifyMainMode(trip.legs))) {
+			return;
+		}
+		trips.add(new PtTripRecord(trip.personId, trip.departureTime, completed ? trip.arrivalTime : Double.NaN, trip.departureLinkId,
+			completed ? trip.arrivalLinkId : null, completed, List.copyOf(trip.ptLegs), trip.boardings, trip.deniedBoardings));
+	}
+
+	private TripState requireTrip(Id<Person> personId, Event event) {
+		TripState trip = tripsInProgress.get(personId);
+		if (trip == null) {
+			throw new IllegalStateException("No trip in progress for " + personId + " at " + event);
+		}
+		return trip;
+	}
+
+	private static final class TripState {
+		final Id<Person> personId;
+		final double departureTime;
+		final Id<Link> departureLinkId;
+		final List<Leg> legs = new ArrayList<>();
+		final List<PtLegRecord> ptLegs = new ArrayList<>();
+		double arrivalTime = Double.NaN;
+		Id<Link> arrivalLinkId;
+		double waitStartTime = Double.NaN;
+		double boardingTime = Double.NaN;
+		double legDistance;
+		int boardings;
+		int deniedBoardings;
+		/** The transit vehicle the passenger is in, null between rides. */
+		VehicleState vehicle;
+
+		TripState(Id<Person> personId, double departureTime, Id<Link> departureLinkId) {
+			this.personId = personId;
+			this.departureTime = departureTime;
+			this.departureLinkId = departureLinkId;
+		}
+
+		void board(VehicleState vehicle) {
+			this.vehicle = vehicle;
+			vehicle.passengers.add(this);
+		}
+
+		void alight() {
+			if (vehicle != null) {
+				vehicle.passengers.remove(this);
+				vehicle = null;
+			}
+		}
+	}
+
+	private static final class VehicleState {
+		final Id<Vehicle> vehicleId;
+		final int capacity;
+		final Set<TripState> passengers = new LinkedHashSet<>();
+		double firstStartTime = Double.NaN;
+		double lastEndTime = Double.NaN;
+		double revenueDuration;
+		int departures;
+		double distance;
+		double emptyDistance;
+		double passengerDistance;
+		double seatDistance;
+		double departureStartTime = Double.NaN;
+		boolean revenueDeparture;
+
+		VehicleState(Id<Vehicle> vehicleId, int capacity) {
+			this.vehicleId = vehicleId;
+			this.capacity = capacity;
+		}
+
+		void startDeparture(double time, boolean revenue) {
+			if (Double.isNaN(firstStartTime)) {
+				firstStartTime = time;
+			}
+			departureStartTime = time;
+			revenueDeparture = revenue;
+			if (revenue) {
+				departures++;
+			}
+		}
+
+		void endDeparture(double time) {
+			if (revenueDeparture) {
+				revenueDuration += time - departureStartTime;
+			}
+			lastEndTime = time;
+		}
+
+		void drive(double length) {
+			distance += length;
+			if (passengers.isEmpty()) {
+				emptyDistance += length;
+			}
+			passengerDistance += length * passengers.size();
+			seatDistance += length * capacity;
+		}
+
+		PtVehicleRecord toRecord() {
+			return new PtVehicleRecord(vehicleId, firstStartTime, lastEndTime, revenueDuration, departures, distance, emptyDistance,
+				passengerDistance, seatDistance);
+		}
+	}
+}

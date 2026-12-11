@@ -1,0 +1,71 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.analysis.pt.stats;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.TransportMode;
+import org.matsim.core.config.Config;
+import org.matsim.core.controler.Controler;
+import org.matsim.core.router.DefaultAnalysisMainModeIdentifier;
+import org.matsim.core.router.TripStructureUtils;
+import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.utils.io.IOUtils;
+import org.matsim.examples.ExamplesUtils;
+import org.matsim.testcases.MatsimTestUtils;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** Wiring only: the calculations are covered by the unit tests. */
+class PtStatsModuleIT {
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	@Test
+	void ptTutorial_writesOneRowPerIteration() {
+		Config config = utils.loadConfig(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("pt-tutorial"), "0.config.xml"));
+		config.controller().setLastIteration(1);
+		Scenario scenario = ScenarioUtils.loadScenario(config);
+		Controler controler = new Controler(scenario);
+
+		controler.run();
+
+		String delimiter = config.global().getDefaultDelimiter();
+		List<PtStatsCsv.Row<PtCustomerStats>> customerRows =
+			PtStatsCsv.readCustomerStats(Path.of(controler.getControllerIO().getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE)), delimiter);
+		List<PtStatsCsv.Row<PtVehicleStats>> vehicleRows =
+			PtStatsCsv.readVehicleStats(Path.of(controler.getControllerIO().getOutputFilename(PtStatsCsv.VEHICLE_STATS_FILE)), delimiter);
+
+		assertThat(customerRows).extracting(PtStatsCsv.Row::iteration).containsExactly(0, 1);
+		assertThat(vehicleRows).extracting(PtStatsCsv.Row::iteration).containsExactly(0, 1);
+		// independent of the collector: the selected plans at the end are the ones executed in the last iteration
+		DefaultAnalysisMainModeIdentifier mainMode = new DefaultAnalysisMainModeIdentifier();
+		long executedPtTrips = scenario.getPopulation().getPersons().values().stream()
+			.flatMap(person -> TripStructureUtils.getTrips(person.getSelectedPlan()).stream())
+			.filter(trip -> TransportMode.pt.equals(mainMode.identifyMainMode(trip.getTripElements())))
+			.count();
+		assertThat(customerRows.getLast().stats().rides()).isEqualTo(executedPtTrips);
+	}
+}
