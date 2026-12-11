@@ -1,5 +1,6 @@
 package org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection;
 
+import org.matsim.contrib.drt.extension.flexibleTransit.ScheduleTimes;
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.drt.extension.flexibleTransit.LineServiceManager;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
@@ -16,7 +17,8 @@ public class SelectFirstBestVehicleWithEnoughTimeAtTheEndOfTheSchedule implement
 
         double departureTime = serviceChain.service().getDeparture().getDepartureTime();
         double lastArrivalTime =  serviceChain.chainedServices().getLast().getDeparture().getDepartureTime() +
-                serviceChain.chainedServices().getLast().getRoute().getStops().getLast().getArrivalOffset().seconds();
+                ScheduleTimes.latestArrivalOffset(serviceChain.chainedServices().getLast().getRoute(),
+                        serviceChain.chainedServices().getLast().getRoute().getStops().getLast());
 
         for (VehicleEntry vehicleEntry : vehicleEntries.values()) {
 

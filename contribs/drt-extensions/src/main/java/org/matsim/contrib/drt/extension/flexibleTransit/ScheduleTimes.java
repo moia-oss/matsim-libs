@@ -1,0 +1,42 @@
+package org.matsim.contrib.drt.extension.flexibleTransit;
+
+import org.matsim.core.utils.misc.OptionalTime;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitRouteStop;
+
+/**
+ * How a flexible line service reads the time fields of a mandatory route stop, as offsets from the departure of the
+ * service:
+ * <ul>
+ * <li>latest arrival: the arrival offset; at the last stop the latest departure offset if set (it is the latest arrival
+ * there), else the arrival offset;</li>
+ * <li>earliest departure: the departure offset if the stop awaits its departure time, else none;</li>
+ * <li>latest departure: the latest departure offset if set, else the departure offset.</li>
+ * </ul>
+ * The earliest arrival has no field: it follows from the drive from the previous stop.
+ */
+public final class ScheduleTimes {
+
+	private ScheduleTimes() {
+	}
+
+	public static double latestArrivalOffset(TransitRoute route, TransitRouteStop stop) {
+		if (isLastStop(route, stop) && stop.getLatestDepartureOffset().isDefined()) {
+			return stop.getLatestDepartureOffset().seconds();
+		}
+		return stop.getArrivalOffset().seconds();
+	}
+
+	public static OptionalTime earliestDepartureOffset(TransitRouteStop stop) {
+		return stop.isAwaitDepartureTime() ? stop.getDepartureOffset() : OptionalTime.undefined();
+	}
+
+	public static double latestDepartureOffset(TransitRouteStop stop) {
+		OptionalTime latest = stop.getLatestDepartureOffset();
+		return latest.isDefined() ? latest.seconds() : stop.getDepartureOffset().seconds();
+	}
+
+	private static boolean isLastStop(TransitRoute route, TransitRouteStop stop) {
+		return route.getStops().getLast() == stop;
+	}
+}

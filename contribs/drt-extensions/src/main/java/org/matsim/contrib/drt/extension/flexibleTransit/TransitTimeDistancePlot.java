@@ -372,15 +372,15 @@ public class TransitTimeDistancePlot {
             OptionalTime depOffset = s.getDepartureOffset();
 
             double latestArr = arrOffset.isDefined()
-                    ? arrOffset.seconds()
+                    ? ScheduleTimes.latestArrivalOffset(route, s)
                     : 0;
 
             double latestDep = depOffset.isDefined()
-                    ? depOffset.seconds()
+                    ? ScheduleTimes.latestDepartureOffset(s)
                     : latestArr;  // last stop may only have arrival
 
-            double earliestDep = s.isAwaitDepartureTime()
-                    ? Math.max(latestArr , ea + s.getMinimumStopDuration())       // wait for schedule
+            double earliestDep = ScheduleTimes.earliestDepartureOffset(s).isDefined()
+                    ? Math.max(ScheduleTimes.earliestDepartureOffset(s).seconds(), ea + s.getMinimumStopDuration()) // wait for schedule
                     : ea + s.getMinimumStopDuration();              // leave when you arrive
 
             cumTime = earliestDep;

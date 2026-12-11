@@ -1,5 +1,6 @@
 package org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection;
 
+import org.matsim.contrib.drt.extension.flexibleTransit.ScheduleTimes;
 import com.google.common.base.Verify;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Network;
@@ -51,7 +52,8 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
         Verify.verify(!allChainedServices.isEmpty());
 
         double lastArrivalTimeProxy =  allChainedServices.getLast().getDeparture().getDepartureTime() +
-                allChainedServices.getLast().getRoute().getStops().getLast().getArrivalOffset().seconds();
+                ScheduleTimes.latestArrivalOffset(allChainedServices.getLast().getRoute(),
+                        allChainedServices.getLast().getRoute().getStops().getLast());
 
         List<LineServiceInsertion> candidates = new ArrayList<>();
 

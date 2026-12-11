@@ -56,7 +56,7 @@ public class FixedStopTask extends DefaultStayTask implements DrtStopTask {
     public double calcLatestArrivalTime() {
         double latestRequestArrivalTime = getDropoffRequests().values().stream().mapToDouble(request ->
                 request.getLatestArrivalTime() - request.getDropoffDuration()).min().orElse(Double.MAX_VALUE);
-        double latestScheduleArrivalTime = stop.getArrivalOffset().seconds() + getRouteDepartureTime();
+        double latestScheduleArrivalTime = ScheduleTimes.latestArrivalOffset(lineService.getRoute(), stop) + getRouteDepartureTime();
 		//latest arrival is always defined per schedule
         return Math.max(getBeginTime(), latestScheduleArrivalTime);
     }
@@ -71,8 +71,8 @@ public class FixedStopTask extends DefaultStayTask implements DrtStopTask {
 
         // Schedule constraint
         double minimumStopDurationEndTime = getBeginTime() + stop.getMinimumStopDuration();
-        double scheduleEarliest = stop.isAwaitDepartureTime() ?
-                Math.max(lineService.getDeparture().getDepartureTime() + stop.getArrivalOffset().seconds(), minimumStopDurationEndTime) :
+        double scheduleEarliest = ScheduleTimes.earliestDepartureOffset(stop).isDefined() ?
+                Math.max(getRouteDepartureTime() + ScheduleTimes.earliestDepartureOffset(stop).seconds(), minimumStopDurationEndTime) :
                 minimumStopDurationEndTime;
 
         // Passenger constraint (for prebooked pickups)
@@ -93,7 +93,7 @@ public class FixedStopTask extends DefaultStayTask implements DrtStopTask {
                 .mapToDouble(AcceptedDrtRequest::getLatestStartTime)
                 .min()
                 .orElse(Double.MAX_VALUE);
-        double latestScheduleDepartureTime = stop.getDepartureOffset().seconds() + getRouteDepartureTime();
+        double latestScheduleDepartureTime = ScheduleTimes.latestDepartureOffset(stop) + getRouteDepartureTime();
         return Math.max(getEndTime(), Math.min(latestRequestDepartureTime, latestScheduleDepartureTime));
     }
 

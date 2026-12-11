@@ -83,6 +83,13 @@ public class LineServiceManager {
 
         for (TransitLine transitLine : transitSchedule.getTransitLines().values()) {
             for (TransitRoute transitRoute : transitLine.getRoutes().values()) {
+                for (TransitRouteStop routeStop : transitRoute.getStops()) {
+                    // on-demand route stops have no fixed time and must not become fixed stops; not supported yet
+                    if (routeStop.isOnDemand()) {
+                        throw new IllegalArgumentException("On-demand route stops are not supported by the flexible line service yet: stop "
+                                + routeStop.getStopFacility().getId() + " on route " + transitRoute.getId() + " of line " + transitLine.getId());
+                    }
+                }
                 List<Departure> departures = transitRoute.getDepartures().values().stream()
                         .sorted(Comparator.comparingDouble(Departure::getDepartureTime))
                         .toList();
@@ -519,16 +526,16 @@ public class LineServiceManager {
 
                 Verify.verify(
                         serviceStartTime
-                                + stop.getDepartureOffset().seconds()
-                                >= stopTaskBeginTime, // offsets are latest times: arriving exactly on time is feasible
+                                + ScheduleTimes.latestDepartureOffset(stop)
+                                >= stopTaskBeginTime, // arriving exactly at the latest departure is feasible
                         "It's not possible for vehicle %s to arrive at stop %s (link %s) in time.\n" +
-                                " According to schedule, departure should be at %s, but vehicle would only arrive at %s.\n" +
+                                " According to schedule, the latest departure is at %s, but vehicle would only arrive at %s.\n" +
                                 " Previous stop task link is %s; route is %s",
                         vehicle.getId(),
                         stop.getStopFacility().getId(),
                         stop.getStopFacility().getLinkId(),
                         serviceStartTime
-                                + stop.getDepartureOffset().seconds(),
+                                + ScheduleTimes.latestDepartureOffset(stop),
                         stopTaskBeginTime,
                         previous.getLink().getId(),
                         lineService.getRoute().getId());
@@ -538,8 +545,8 @@ public class LineServiceManager {
                     stopTaskBeginTime + stop.getMinimumStopDuration();
 
             double stopTaskEndTime =
-                    stop.isAwaitDepartureTime() ?
-                            Math.max(serviceStartTime + stop.getArrivalOffset().seconds(), minimumStopDurationEndTime) :
+                    ScheduleTimes.earliestDepartureOffset(stop).isDefined() ?
+                            Math.max(serviceStartTime + ScheduleTimes.earliestDepartureOffset(stop).seconds(), minimumStopDurationEndTime) :
                             minimumStopDurationEndTime;
 
             DrtStopTask stopTask =
