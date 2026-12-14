@@ -372,7 +372,12 @@ public class LineServiceManager {
          */
 
         DrtStopTask previous = null;
-        double stopTaskBeginTime = serviceStartTime;
+        // the service starts at its first stop when the vehicle is there, not before the departure time (F1)
+        double stopTaskBeginTime = Math.max(serviceStartTime, pathToService.getArrivalTime());
+        Verify.verify(stopTaskBeginTime <= serviceStartTime
+                        + ScheduleTimes.latestDepartureOffset(lineService.getMandatoryStops().getFirst()),
+                "Vehicle %s reaches the first stop of route %s at %s, after its latest departure",
+                vehicle.getId(), lineService.getRoute().getId(), stopTaskBeginTime);
 
         Gbl.assertIf(
                 !lineService.getMandatoryStops().isEmpty());

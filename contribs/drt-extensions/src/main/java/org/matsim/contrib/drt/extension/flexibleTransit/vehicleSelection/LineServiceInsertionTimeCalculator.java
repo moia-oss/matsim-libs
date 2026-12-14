@@ -4,6 +4,8 @@ import jakarta.annotation.Nullable;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.drt.extension.flexibleTransit.LineService;
+import org.matsim.contrib.drt.extension.flexibleTransit.ScheduleTimes;
+import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 import org.matsim.contrib.drt.optimizer.StopWaypoint;
 import org.matsim.contrib.drt.optimizer.Waypoint;
 import org.matsim.contrib.dvrp.path.VrpPathWithTravelData;
@@ -67,19 +69,17 @@ public class LineServiceInsertionTimeCalculator {
 
         for (LineService service : services) {
 
-            double serviceStartTime =
-                    service.getDeparture().getDepartureTime();
-
-            double serviceDuration =
-                    getServiceDuration(service);
-
-            double serviceEndTime =
-                    serviceStartTime + serviceDuration;
+            /*
+             * A service starts at its first mandatory stop: not before the departure time (the vehicle waits there, as in
+             * LineServiceManager.addLineService), and at the latest at the latest departure of that stop (F1). Its end is
+             * then the start plus the scheduled time from the first to the last mandatory stop.
+             */
+            double departureTime = service.getDeparture().getDepartureTime();
+            TransitRouteStop firstStop = service.getMandatoryStops().getFirst();
+            double latestStartTime = departureTime + ScheduleTimes.latestDepartureOffset(firstStop);
 
             Link serviceStartLink =
-                    network.getLinks().get(
-                            service.getMandatoryStops().getFirst()
-                                    .getStopFacility().getLinkId());
+                    network.getLinks().get(firstStop.getStopFacility().getLinkId());
 
             Link serviceEndLink =
                     network.getLinks().get(
@@ -95,13 +95,18 @@ public class LineServiceInsertionTimeCalculator {
                             travelTime);
 
             double accessTime = accessPath.getTravelTime();
+            double arrivalTime = currentTime + accessTime;
 
-            if (currentTime + accessTime > serviceStartTime) {
+            if (arrivalTime > latestStartTime) {
                 return LineServiceInsertionTimeInfo.infeasible();
             }
 
+            double serviceStartTime = Math.max(departureTime, arrivalTime);
+            double serviceDuration = getServiceDuration(service);
+            double serviceEndTime = serviceStartTime + serviceDuration;
+
             totalAccessTime += accessTime;
-            totalWaitTime += serviceStartTime - currentTime - accessTime;
+            totalWaitTime += serviceStartTime - arrivalTime;
             totalServiceDuration += serviceDuration;
 
             currentLink = serviceEndLink;
@@ -144,134 +149,14 @@ public class LineServiceInsertionTimeCalculator {
 
 
 
-    public LineServiceInsertionTimeInfo calculateAfterStop(
-            StopWaypoint previousStop,
-            @Nullable StopWaypoint nextStop,
-            double serviceStartTime,
-            double serviceEndTime,
-            Link serviceStartLink,
-            Link serviceEndLink) {
-
-        double departureTime = previousStop.getDepartureTime();
-
-        VrpPathWithTravelData accessPath =
-                VrpPaths.calcAndCreatePath(
-                        previousStop.getLink(),
-                        serviceStartLink,
-                        departureTime,
-                        router,
-                        travelTime);
-
-        double accessTime = accessPath.getTravelTime();
-
-        if (departureTime + accessTime > serviceStartTime) {
-            return LineServiceInsertionTimeInfo.infeasible();
-        }
-
-        double waitTime =
-                serviceStartTime - departureTime - accessTime;
-
-        double returnTime = 0.0;
-        double originalTravelTime = 0.0;
-
-        if (nextStop != null) {
-
-            VrpPathWithTravelData returnPath =
-                    VrpPaths.calcAndCreatePath(
-                            serviceEndLink,
-                            nextStop.getLink(),
-                            serviceEndTime,
-                            router,
-                            travelTime);
-
-            returnTime = returnPath.getTravelTime();
-
-            VrpPathWithTravelData originalPath =
-                    VrpPaths.calcAndCreatePath(
-                            previousStop.getLink(),
-                            nextStop.getLink(),
-                            departureTime,
-                            router,
-                            travelTime);
-
-            originalTravelTime = originalPath.getTravelTime();
-        }
-
-        return new LineServiceInsertionTimeInfo(
-                accessTime,
-                waitTime,
-                returnTime,
-                originalTravelTime,
-                serviceEndTime - serviceStartTime);
-    }
-
-    public LineServiceInsertionTimeInfo calculateFromStart(
-            Waypoint.Start start,
-            @Nullable StopWaypoint nextStop,
-            double serviceStartTime,
-            double serviceEndTime,
-            Link serviceStartLink,
-            Link serviceEndLink) {
-
-        double departureTime = start.time;
-
-        VrpPathWithTravelData accessPath =
-                VrpPaths.calcAndCreatePath(
-                        start.getLink(),
-                        serviceStartLink,
-                        departureTime,
-                        router,
-                        travelTime);
-
-        double accessTime = accessPath.getTravelTime();
-
-        if (departureTime + accessTime > serviceStartTime) {
-            return LineServiceInsertionTimeInfo.infeasible();
-        }
-
-        double waitTime = serviceStartTime - departureTime - accessTime;
-
-        double returnTime = 0.0;
-        double originalTravelTime = 0.0;
-
-        if (nextStop != null) {
-
-            VrpPathWithTravelData returnPath =
-                    VrpPaths.calcAndCreatePath(
-                            serviceEndLink,
-                            nextStop.getLink(),
-                            serviceEndTime,
-                            router,
-                            travelTime);
-
-            returnTime = returnPath.getTravelTime();
-
-            VrpPathWithTravelData originalPath =
-                    VrpPaths.calcAndCreatePath(
-                            start.getLink(),
-                            nextStop.getLink(),
-                            departureTime,
-                            router,
-                            travelTime);
-
-            originalTravelTime = originalPath.getTravelTime();
-        }
-
-        return new LineServiceInsertionTimeInfo(
-                accessTime,
-                waitTime,
-                returnTime,
-                originalTravelTime,
-                serviceEndTime - serviceStartTime);
-    }
-
-    private double getServiceDuration(LineService service) {
-        double lastArrivalOffset =
-                service.getMandatoryStops().getLast()
-                        .getArrivalOffset().seconds();
+    /** Scheduled time from the first to the last mandatory stop, or the travel time of the network route if it has one. */
+    static double getServiceDuration(LineService service) {
+        double firstToLast =
+                service.getMandatoryStops().getLast().getArrivalOffset().seconds()
+                        - service.getMandatoryStops().getFirst().getArrivalOffset().seconds();
 
         NetworkRoute route = service.getRoute().getRoute();
-        return route == null ? lastArrivalOffset : route.getTravelTime().orElse(lastArrivalOffset);
+        return route == null ? firstToLast : route.getTravelTime().orElse(firstToLast);
     }
 
     public record LineServiceInsertionTimeInfo(
