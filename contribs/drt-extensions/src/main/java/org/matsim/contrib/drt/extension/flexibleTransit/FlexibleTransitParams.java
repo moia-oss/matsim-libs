@@ -1,0 +1,107 @@
+package org.matsim.contrib.drt.extension.flexibleTransit;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.matsim.contrib.common.util.ReflectiveConfigGroupWithConfigurableParameterSets;
+import org.matsim.core.config.Config;
+
+import java.util.Objects;
+
+/**
+ * Turns a drt mode into a flexible transit service: its vehicles run the lines of {@link #getLineScheduleFile()} and serve
+ * requests along them. The presence of this parameter set in a drt mode enables flexible transit for that mode; such a
+ * mode serves line requests only (no mixed operation with ordinary drt).
+ */
+public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurableParameterSets {
+
+	private static final Logger log = LogManager.getLogger(FlexibleTransitParams.class);
+
+	public static final String SET_NAME = "flexibleTransit";
+
+	/** Where passengers may board and alight, from a fixed line to a flexible one. */
+	public enum StopFlexibility {
+		/** Only at the mandatory stops of the line; a request joins an existing stop task there. */
+		none,
+		/** At any stop of the drt stop network; at a mandatory stop only without detour. */
+		stopNetwork
+	}
+
+	@Parameter
+	@Comment("Transit schedule with the lines the vehicles of this mode run. Required. Keep it separate from the transit"
+		+ " schedule of the scenario (transit.transitScheduleFile), otherwise the pt simulation runs these lines as well.")
+	private String lineScheduleFile;
+
+	@Parameter
+	@Comment("Where passengers may board and alight. Required. none: only at the mandatory stops of the line."
+		+ " stopNetwork: at any stop of the drt stop network, at a mandatory stop only without detour.")
+	private StopFlexibility stopFlexibility;
+
+	@Parameter
+	@Comment("Seconds before its departure at which a line service is scheduled onto a vehicle.")
+	private double lineServiceLeadTime = LineServiceManager.DEFAULT_LEAD_TIME_S;
+
+	@Parameter
+	@Comment("If true, an insertion whose pickup is later than the latest start time of the request is infeasible."
+		+ " Transitional: to be replaced by the drt optimization constraints.")
+	private boolean enforceMaxWait = true;
+
+	public FlexibleTransitParams() {
+		super(SET_NAME);
+	}
+
+	@Override
+	protected void checkConsistency(Config config) {
+		super.checkConsistency(config);
+		if (lineScheduleFile == null || lineScheduleFile.isBlank()) {
+			throw new IllegalArgumentException(SET_NAME + ": lineScheduleFile is required");
+		}
+		if (stopFlexibility == null) {
+			throw new IllegalArgumentException(SET_NAME + ": stopFlexibility is required");
+		}
+		if (lineServiceLeadTime < 0) {
+			throw new IllegalArgumentException(SET_NAME + ": lineServiceLeadTime must not be negative, is " + lineServiceLeadTime);
+		}
+		if (config.transit().isUseTransit() && Objects.equals(lineScheduleFile, config.transit().getTransitScheduleFile())) {
+			log.warn("{}: lineScheduleFile is the transit schedule of the scenario; the pt simulation will run these lines as well", SET_NAME);
+		}
+		if (stopFlexibility == StopFlexibility.stopNetwork) {
+			log.warn("{}: stopFlexibility=stopNetwork assigns stops to links; two stops on one link are not supported yet", SET_NAME);
+		}
+	}
+
+	public String getLineScheduleFile() {
+		return lineScheduleFile;
+	}
+
+	public FlexibleTransitParams setLineScheduleFile(String lineScheduleFile) {
+		this.lineScheduleFile = lineScheduleFile;
+		return this;
+	}
+
+	public StopFlexibility getStopFlexibility() {
+		return stopFlexibility;
+	}
+
+	public FlexibleTransitParams setStopFlexibility(StopFlexibility stopFlexibility) {
+		this.stopFlexibility = stopFlexibility;
+		return this;
+	}
+
+	public double getLineServiceLeadTime() {
+		return lineServiceLeadTime;
+	}
+
+	public FlexibleTransitParams setLineServiceLeadTime(double lineServiceLeadTime) {
+		this.lineServiceLeadTime = lineServiceLeadTime;
+		return this;
+	}
+
+	public boolean isEnforceMaxWait() {
+		return enforceMaxWait;
+	}
+
+	public FlexibleTransitParams setEnforceMaxWait(boolean enforceMaxWait) {
+		this.enforceMaxWait = enforceMaxWait;
+		return this;
+	}
+}

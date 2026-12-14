@@ -29,6 +29,7 @@ import org.matsim.api.core.v01.population.PopulationFactory;
 import org.matsim.contrib.drt.extension.flexibleTransit.application.kelheim.RunKelheim;
 import org.matsim.contrib.drt.extension.flexibleTransit.application.kelheim.RunKelheim.PrebookingLogicType;
 import org.matsim.contrib.drt.passenger.events.DrtRequestSubmittedEvent;
+import org.matsim.contrib.drt.extension.DrtWithExtensionsConfigGroup;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.run.DrtControlerCreator;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
@@ -108,7 +109,7 @@ class FlexTransitSmokeTest {
 		config.controller().setWriteEventsInterval(0);
 		config.controller().setDumpDataAtEnd(false);
 
-		DrtConfigGroup drtConfig = DrtConfigGroup.getSingleModeDrtConfig(config);
+		DrtWithExtensionsConfigGroup drtConfig = (DrtWithExtensionsConfigGroup) DrtConfigGroup.getSingleModeDrtConfig(config);
 		drtConfig.setNumberOfThreads(1);
 
 		Scenario scenario = DrtControlerCreator.createScenarioWithDrtRouteFactory(config);
@@ -119,11 +120,12 @@ class FlexTransitSmokeTest {
 		String scheduleFile = inputDir.resolve("flex-schedule.xml").toString();
 		new TransitScheduleWriter(schedule).writeFile(scheduleFile);
 		drtConfig.setTransitStopFile(scheduleFile);
+		RunKelheim.addKelheimFlexParams(drtConfig);
 
 		createPopulation(scenario.getPopulation(), scenario.getNetwork());
 
 		Controler controller = DrtControlerCreator.createControler(config, scenario, false);
-		RunKelheim.configureFlexTransit(controller, drtConfig, true, prebookingLogic, true, true, false);
+		RunKelheim.configureFlexTransit(controller, drtConfig, prebookingLogic);
 		controller.addOverridingModule(new AbstractDvrpModeModule(drtConfig.getMode()) {
 			@Override
 			public void install() {

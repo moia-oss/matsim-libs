@@ -103,6 +103,13 @@ class StopMergeTest {
 				.isEqualTo(InsertionCostCalculator.INFEASIBLE_SOLUTION_COST);
 	}
 
+	/** A flexible transit mode serves line requests only: a vehicle without an active line service gets no insertion. */
+	@Test
+	void calculator_vehicleWithoutLineService_isInfeasible() {
+		assertThat(cost(entry(new DefaultDrtStopTask(900, 1100, stopLink), new DefaultDrtStopTask(1200, 1260, otherLink)),
+				false)).isEqualTo(InsertionCostCalculator.INFEASIBLE_SOLUTION_COST);
+	}
+
 	// ---------------------------------------------------------------------------------------------------------------
 
 	private boolean merges(VehicleEntry entry, int pickupIndex) {
@@ -111,6 +118,10 @@ class StopMergeTest {
 
 	/** Pickup at index 0 (after the start), dropoff at index 1 (after the first planned stop on the destination link). */
 	private double cost(VehicleEntry entry) {
+		return cost(entry, true);
+	}
+
+	private double cost(VehicleEntry entry, boolean activeLineService) {
 		Waypoint.Pickup pu = new Waypoint.Pickup(request);
 		Waypoint.Dropoff dof = new Waypoint.Dropoff(request);
 		InsertionPoint pickup = new InsertionPoint(0, entry.start, pu, entry.getWaypoint(1));
@@ -120,11 +131,11 @@ class StopMergeTest {
 		LineServiceManager manager = mock(LineServiceManager.class);
 		Queue<LineService> services = new LinkedList<>(List.of(mock(LineService.class)));
 		Id<DvrpVehicle> vehicleId = entry.vehicle.getId();
-		when(manager.getActiveLineServiceVehicles()).thenReturn(Map.of(vehicleId, services));
+		when(manager.getActiveLineServiceVehicles()).thenReturn(activeLineService ? Map.of(vehicleId, services) : Map.of());
 		InsertionCostCalculator delegate = (r, i, d) -> 42.;
 
-		LineServiceInsertionCostCalculator calculator = new LineServiceInsertionCostCalculator(manager, delegate, false,
-				new TransitScheduleFactoryImpl().createTransitSchedule(), false);
+		LineServiceInsertionCostCalculator calculator = new LineServiceInsertionCostCalculator(manager, delegate,
+				FlexibleTransitParams.StopFlexibility.none, new TransitScheduleFactoryImpl().createTransitSchedule());
 		return calculator.calculate(request, insertion, null);
 	}
 

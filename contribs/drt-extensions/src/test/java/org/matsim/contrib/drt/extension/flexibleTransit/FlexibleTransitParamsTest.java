@@ -1,0 +1,74 @@
+package org.matsim.contrib.drt.extension.flexibleTransit;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.matsim.contrib.drt.extension.DrtWithExtensionsConfigGroup;
+import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams.StopFlexibility;
+import org.matsim.contrib.drt.run.DrtConfigGroup;
+import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
+import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class FlexibleTransitParamsTest {
+
+	@Test
+	void absentByDefault_soAModeIsOrdinaryDrt() {
+		assertThat(new DrtWithExtensionsConfigGroup().getFlexibleTransitParams()).isEmpty();
+	}
+
+	@Test
+	void writtenAndReadBack(@TempDir Path dir) {
+		Config config = config();
+		drt(config).addParameterSet(new FlexibleTransitParams()
+				.setLineScheduleFile("lines.xml")
+				.setStopFlexibility(StopFlexibility.none)
+				.setLineServiceLeadTime(600)
+				.setEnforceMaxWait(false));
+		String file = dir.resolve("config.xml").toString();
+		ConfigUtils.writeConfig(config, file);
+
+		Config read = ConfigUtils.loadConfig(file, new MultiModeDrtConfigGroup(DrtWithExtensionsConfigGroup::new), new DvrpConfigGroup());
+
+		FlexibleTransitParams params = drt(read).getFlexibleTransitParams().orElseThrow();
+		assertThat(params.getLineScheduleFile()).isEqualTo("lines.xml");
+		assertThat(params.getStopFlexibility()).isEqualTo(StopFlexibility.none);
+		assertThat(params.getLineServiceLeadTime()).isEqualTo(600);
+		assertThat(params.isEnforceMaxWait()).isFalse();
+	}
+
+	@Test
+	void defaults() {
+		FlexibleTransitParams params = new FlexibleTransitParams();
+		assertThat(params.getLineServiceLeadTime()).isEqualTo(LineServiceManager.DEFAULT_LEAD_TIME_S);
+		assertThat(params.isEnforceMaxWait()).isTrue();
+	}
+
+	@Test
+	void lineScheduleFileIsRequired() {
+		FlexibleTransitParams params = new FlexibleTransitParams().setStopFlexibility(StopFlexibility.none);
+		assertThatThrownBy(() -> params.checkConsistency(config())).hasMessageContaining("lineScheduleFile");
+	}
+
+	@Test
+	void stopFlexibilityIsRequired() {
+		FlexibleTransitParams params = new FlexibleTransitParams().setLineScheduleFile("lines.xml");
+		assertThatThrownBy(() -> params.checkConsistency(config())).hasMessageContaining("stopFlexibility");
+	}
+
+	private static Config config() {
+		MultiModeDrtConfigGroup multiModeDrt = new MultiModeDrtConfigGroup(DrtWithExtensionsConfigGroup::new);
+		DrtWithExtensionsConfigGroup drt = new DrtWithExtensionsConfigGroup();
+		multiModeDrt.addParameterSet(drt);
+		return ConfigUtils.createConfig(multiModeDrt, new DvrpConfigGroup());
+	}
+
+	private static DrtWithExtensionsConfigGroup drt(Config config) {
+		return (DrtWithExtensionsConfigGroup) DrtConfigGroup.getSingleModeDrtConfig(config);
+	}
+}

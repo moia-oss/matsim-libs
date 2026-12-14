@@ -18,15 +18,16 @@ public class LineServiceInsertionCostCalculator implements InsertionCostCalculat
     private final LineServiceManager lineServiceManager;
     private final InsertionCostCalculator delegate;
     private final boolean allowOnDemand;
-    private final boolean mixed;
     private final Map<Id<Link>, TransitStopFacility> stopsByLink;
 
     public LineServiceInsertionCostCalculator(LineServiceManager lineServiceManager, InsertionCostCalculator delegate,
-                                              boolean allowOnDemand, TransitSchedule transitSchedule, boolean mixed) {
+                                              FlexibleTransitParams.StopFlexibility stopFlexibility, TransitSchedule transitSchedule) {
         this.lineServiceManager = lineServiceManager;
         this.delegate = delegate;
-        this.allowOnDemand = allowOnDemand;
-        this.mixed = mixed;
+        this.allowOnDemand = switch (stopFlexibility) {
+            case none -> false;
+            case stopNetwork -> true;
+        };
         this.stopsByLink = new HashMap<>();
 
         for (TransitStopFacility stop : transitSchedule.getFacilities().values()) {
@@ -189,13 +190,8 @@ public class LineServiceInsertionCostCalculator implements InsertionCostCalculat
                 return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
             }
         } else {
-            if(mixed) {
-                return delegate.calculate(drtRequest, insertion, detourTimeInfo);
-            } else {
-                 return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
-            }
-
+            // a flexible transit mode serves line requests only, no mixed operation with ordinary drt
+            return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
         }
-       // return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
     }
 }

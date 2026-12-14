@@ -4,8 +4,9 @@ import org.geotools.api.referencing.FactoryException;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.contrib.common.zones.systems.grid.h3.H3GridZoneSystemParams;
 import org.matsim.contrib.drt.extension.DrtWithExtensionsConfigGroup;
-import org.matsim.contrib.drt.extension.flexibleTransit.LineServiceModule;
-import org.matsim.contrib.drt.extension.flexibleTransit.LineServiceQSimModule;
+import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransit;
+import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams;
+import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams.StopFlexibility;
 import org.matsim.contrib.drt.extension.flexibleTransit.MoiaDvrpLoadType;
 import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsParams;
 import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSetImpl;
@@ -45,10 +46,8 @@ public class RunKelheim {
 
 
     private final static boolean FLEX_TRANSIT = true;
-    private final static boolean ALLOW_ON_DEMAND = true;
-    private final static boolean ENFORCE_MAX_WAIT = true;
+    private final static StopFlexibility STOP_FLEXIBILITY = StopFlexibility.stopNetwork;
     private final static boolean PREBOOKING = true;
-    private final static boolean MIXED = false;
 
     public static final String SCHEDULE_FILE = "";
     public static final String PLANS_FILE =    "";
@@ -86,15 +85,13 @@ public class RunKelheim {
         PrebookingLogicType prebookingLogic = prebooking ?
                 PrebookingLogicType.valueOf(cmd.getOption("prebooking-logic").orElse("adaptive").toUpperCase()) :
                 PrebookingLogicType.NONE;
-        boolean allowOnDemand = booleanOption(cmd, "allow-on-demand", ALLOW_ON_DEMAND);
-        boolean enforceMaxWait = booleanOption(cmd, "enforce-max-wait", ENFORCE_MAX_WAIT);
-        boolean mixed = booleanOption(cmd, "mixed", MIXED);
 
         final Config config = prepareConfig(cmd, flexTransit);
-        DrtConfigGroup drtConfigGroup = DrtConfigGroup.getSingleModeDrtConfig(config);
+        DrtWithExtensionsConfigGroup drtConfigGroup = (DrtWithExtensionsConfigGroup) DrtConfigGroup.getSingleModeDrtConfig(config);
+        applyFlexOptions(cmd, drtConfigGroup, flexTransit);
 
         final Controler controller = DrtControlerCreator.createControler(config, false);
-        configureFlexTransit(controller, drtConfigGroup, flexTransit, prebookingLogic, allowOnDemand, enforceMaxWait, mixed);
+        configureFlexTransit(controller, drtConfigGroup, prebookingLogic);
         controller.run();
     }
 
@@ -173,9 +170,9 @@ public class RunKelheim {
                 "flex-transit",
                 "prebooking",
                 "prebooking-logic",
-                "allow-on-demand",
-                "enforce-max-wait",
-                "mixed"
+                "line-schedule",
+                "stop-flexibility",
+                "enforce-max-wait"
         ).build();
     }
 
@@ -354,11 +351,41 @@ public class RunKelheim {
     }
 
     /**
-     * Adds the load type and, for flex transit, the line service modules (and prebooking) to the controller.
+     * Applies the flex options to the {@link FlexibleTransitParams} of the mode. Without {@code --flex-transit}, the set
+     * is removed. Otherwise it is created if missing (e.g. a config of a run from before the set existed) with the
+     * Kelheim defaults, and options given on the command line override its values.
      */
-    public static void configureFlexTransit(Controler controller, DrtConfigGroup drtConfigGroup, boolean flexTransit,
-                                            PrebookingLogicType prebookingLogic, boolean allowOnDemand,
-                                            boolean enforceMaxWait, boolean mixed) {
+    static void applyFlexOptions(CommandLine cmd, DrtWithExtensionsConfigGroup drtCfg, boolean flexTransit) {
+        if (!flexTransit) {
+            drtCfg.getFlexibleTransitParams().ifPresent(drtCfg::removeParameterSet);
+            return;
+        }
+        FlexibleTransitParams params = addKelheimFlexParams(drtCfg);
+        cmd.getOption("line-schedule").ifPresent(params::setLineScheduleFile);
+        cmd.getOption("stop-flexibility").map(StopFlexibility::valueOf).ifPresent(params::setStopFlexibility);
+        cmd.getOption("enforce-max-wait").map(Boolean::parseBoolean).ifPresent(params::setEnforceMaxWait);
+    }
+
+    /**
+     * The flexible transit parameters of the mode; if missing, added with the Kelheim defaults: lines from the drt transit
+     * stop file, {@link StopFlexibility#stopNetwork}.
+     */
+    public static FlexibleTransitParams addKelheimFlexParams(DrtWithExtensionsConfigGroup drtCfg) {
+        return drtCfg.getFlexibleTransitParams().orElseGet(() -> {
+            FlexibleTransitParams params = new FlexibleTransitParams()
+                    .setLineScheduleFile(drtCfg.getTransitStopFile())
+                    .setStopFlexibility(STOP_FLEXIBILITY);
+            drtCfg.addParameterSet(params);
+            return params;
+        });
+    }
+
+    /**
+     * Adds the load type and, if the mode has {@link FlexibleTransitParams}, prebooking and the line service modules.
+     * Prebooking is installed for flex transit runs only, as in the ABMTrans 2026 runs.
+     */
+    public static void configureFlexTransit(Controler controller, DrtWithExtensionsConfigGroup drtConfigGroup,
+                                            PrebookingLogicType prebookingLogic) {
         controller.addOverridingModule(new AbstractDvrpModeModule(drtConfigGroup.getMode()) {
             @Override
             public void install() {
@@ -366,17 +393,15 @@ public class RunKelheim {
             }
         });
 
-        if (flexTransit) {
+        if (drtConfigGroup.getFlexibleTransitParams().isPresent()) {
             switch (prebookingLogic) {
                 case ADAPTIVE -> AdaptivePrebookingLogic.install(controller, drtConfigGroup, PREBOOKING_SLACK);
                 case PROBABILITY -> ProbabilityBasedPrebookingLogic.install(controller, drtConfigGroup, 1, PREBOOKING_SLACK);
                 case NONE -> { }
             }
 
-			IntegersLoad minimumRequiredCapacityForLineService = new MoiaDvrpLoadType().getLoad(1, 0);
-            controller.addOverridingQSimModule(new LineServiceQSimModule(drtConfigGroup, allowOnDemand, enforceMaxWait, mixed,
-					minimumRequiredCapacityForLineService));
-            controller.addOverridingModule(new LineServiceModule(drtConfigGroup));
+            IntegersLoad minimumRequiredCapacityForLineService = new MoiaDvrpLoadType().getLoad(1, 0);
+            FlexibleTransit.install(controller, drtConfigGroup, minimumRequiredCapacityForLineService);
         }
     }
 }

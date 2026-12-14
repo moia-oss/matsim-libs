@@ -45,40 +45,25 @@ import java.net.URL;
 public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 
     private final DrtConfigGroup drtCfg;
-    private final boolean allowOnDemand;
-    private final boolean enforceMaxWait;
-    private final boolean mixed;
-
+    private final FlexibleTransitParams flexParams;
     private final DvrpLoad requiredCapacity;
-    private final double leadTimeS;
 
     /**
-     * //TODO add javadoc
-     * @param drtCfg
-     * @param allowOnDemand
-     * @param enforceMaxWait
-     * @param mixed
-     * @param requiredCapacity The required vehicle capacity (disregarding occupancy!) in order to schedule a line service. Note that vehicle capacities can change over time.
+     * @param flexParams       the flexible transit parameters of the mode
+     * @param requiredCapacity The required vehicle capacity (disregarding occupancy!) in order to schedule a line service.
+     *                         Note that vehicle capacities can change over time.
      */
-    public LineServiceQSimModule(DrtConfigGroup drtCfg, boolean allowOnDemand, boolean enforceMaxWait, boolean mixed, DvrpLoad requiredCapacity) {
-        this(drtCfg, allowOnDemand, enforceMaxWait, mixed, requiredCapacity, LineServiceManager.DEFAULT_LEAD_TIME_S);
-    }
-
-    /** @param leadTimeS seconds before its departure at which a line service is scheduled, see {@link LineServiceManager} */
-    public LineServiceQSimModule(DrtConfigGroup drtCfg, boolean allowOnDemand, boolean enforceMaxWait, boolean mixed, DvrpLoad requiredCapacity, double leadTimeS) {
+    public LineServiceQSimModule(DrtConfigGroup drtCfg, FlexibleTransitParams flexParams, DvrpLoad requiredCapacity) {
         super(drtCfg.getMode());
-        this.leadTimeS = leadTimeS;
         this.drtCfg = drtCfg;
-        this.allowOnDemand = allowOnDemand;
-        this.enforceMaxWait = enforceMaxWait;
-        this.mixed = mixed;
+        this.flexParams = flexParams;
         this.requiredCapacity = requiredCapacity;
     }
 
     @Override
     protected void configureQSim() {
 
-        URL url = ConfigGroup.getInputFileURL(getConfig().getContext(), drtCfg.getTransitStopFile());
+        URL url = ConfigGroup.getInputFileURL(getConfig().getContext(), flexParams.getLineScheduleFile());
         Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
         new TransitScheduleReader(scenario).readURL(url);
 
@@ -107,7 +92,7 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
                     getter.getModal(Fleet.class),
                     getter.get(EventsManager.class),
                     getter.getModal(DrtTaskFactory.class),
-                    leadTimeS
+                    flexParams.getLineServiceLeadTime()
                     );
                 })
         ).asEagerSingleton();
@@ -138,7 +123,7 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
                 getter -> new LineServiceInsertionCostCalculator(getter.getModal(LineServiceManager.class),
                         new DefaultInsertionCostCalculator(getter.getModal(CostCalculationStrategy.class),
                                 drtCfg.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet()),
-                        allowOnDemand, scenario.getTransitSchedule(), mixed)));
+                        flexParams.getStopFlexibility(), scenario.getTransitSchedule())));
 
 
         bindModal(VrpAgentLogic.DynActionCreator.class).toProvider(modalProvider(getter -> {
@@ -160,7 +145,7 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
         }));
 
         bindModal(CostCalculationStrategy.class).toProvider(modalProvider(
-                getter -> new LineServiceCostCalculationStrategy(getter.getModal(PassengerStopDurationProvider.class), enforceMaxWait)));
+                getter -> new LineServiceCostCalculationStrategy(getter.getModal(PassengerStopDurationProvider.class), flexParams.isEnforceMaxWait())));
 
 
 
