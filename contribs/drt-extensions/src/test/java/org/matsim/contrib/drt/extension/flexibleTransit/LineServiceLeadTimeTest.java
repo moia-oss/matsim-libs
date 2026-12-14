@@ -20,6 +20,7 @@ import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitSchedule;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 
 /**
@@ -42,7 +43,11 @@ class LineServiceLeadTimeTest {
 	private LineServiceManager manager(double departure, Double leadTimeS) {
 		TransitScheduleFactory f = new TransitScheduleFactoryImpl();
 		TransitSchedule schedule = f.createTransitSchedule();
-		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(), "flex");
+		TransitStopFacility stop = f.createTransitStopFacility(Id.create("s", TransitStopFacility.class), null, false);
+		stop.setLinkId(Id.createLinkId("s"));
+		schedule.addStopFacility(stop);
+		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null,
+				List.of(f.createTransitRouteStopBuilder(stop).arrivalOffset(0).departureOffset(0).build()), "flex");
 		route.addDeparture(f.createDeparture(Id.create("d", Departure.class), departure));
 		TransitLine line = f.createTransitLine(Id.create("l", TransitLine.class));
 		line.addRoute(route);

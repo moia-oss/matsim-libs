@@ -53,7 +53,7 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 
         double lastArrivalTimeProxy =  allChainedServices.getLast().getDeparture().getDepartureTime() +
                 ScheduleTimes.latestArrivalOffset(allChainedServices.getLast().getRoute(),
-                        allChainedServices.getLast().getRoute().getStops().getLast());
+                        allChainedServices.getLast().getMandatoryStops().getLast());
 
         List<LineServiceInsertion> candidates = new ArrayList<>();
 

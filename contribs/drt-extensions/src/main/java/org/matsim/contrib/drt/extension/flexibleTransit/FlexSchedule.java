@@ -1,0 +1,78 @@
+package org.matsim.contrib.drt.extension.flexibleTransit;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.matsim.api.core.v01.Id;
+import org.matsim.pt.transitSchedule.api.ChainedDeparture;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Set;
+
+/** The {@link FlexRouteSpec} of every route of a line schedule, built and validated once when the schedule is read. */
+public final class FlexSchedule {
+
+	private static final Logger log = LogManager.getLogger(FlexSchedule.class);
+
+	private final Map<TransitRoute, FlexRouteSpec> specs;
+
+	private FlexSchedule(Map<TransitRoute, FlexRouteSpec> specs) {
+		this.specs = specs;
+	}
+
+	/**
+	 * @throws IllegalArgumentException if a route does not start with a mandatory stop, or a chained departure runs another route
+	 *                                  (the line service follows chains on the same route only)
+	 */
+	public static FlexSchedule of(TransitSchedule schedule) {
+		Map<TransitRoute, FlexRouteSpec> specs = new IdentityHashMap<>();
+		Set<Id<TransitStopFacility>> usedStops = new HashSet<>();
+		for (TransitLine line : schedule.getTransitLines().values()) {
+			for (TransitRoute route : line.getRoutes().values()) {
+				FlexRouteSpec spec = FlexRouteSpec.of(route);
+				specs.put(route, spec);
+				route.getStops().forEach(stop -> usedStops.add(stop.getStopFacility().getId()));
+
+				int withoutChain = 0;
+				for (Departure departure : route.getDepartures().values()) {
+					for (ChainedDeparture chained : departure.getChainedDepartures()) {
+						if (!chained.getChainedRouteId().equals(route.getId()) || !chained.getChainedTransitLineId().equals(line.getId())) {
+							throw new IllegalArgumentException("Departure " + departure.getId() + " of route " + route.getId() + " (line "
+								+ line.getId() + ") is chained to route " + chained.getChainedRouteId() + " (line "
+								+ chained.getChainedTransitLineId() + "); flexible lines chain departures of the same route only");
+						}
+					}
+					if (departure.getChainedDepartures().isEmpty()) {
+						withoutChain++;
+					}
+				}
+				if (spec.hasOpenSegment() && withoutChain > 0) {
+					log.warn("Route {} of line {} has on-demand stops after its last mandatory stop, but {} of its departures have no"
+							+ " chained departure; after these departures the open segment has no end", route.getId(), line.getId(),
+						withoutChain);
+				}
+			}
+		}
+		long unused = schedule.getFacilities().keySet().stream().filter(id -> !usedStops.contains(id)).count();
+		if (unused > 0) {
+			log.warn("{} stops of the line schedule are on no route; with stopFlexibility=stopNetwork they may be used anywhere along"
+				+ " the lines", unused);
+		}
+		return new FlexSchedule(specs);
+	}
+
+	/** @throws IllegalArgumentException if the route is not in the schedule */
+	public FlexRouteSpec spec(TransitRoute route) {
+		FlexRouteSpec spec = specs.get(route);
+		if (spec == null) {
+			throw new IllegalArgumentException("Route " + route.getId() + " is not in the flexible line schedule");
+		}
+		return spec;
+	}
+}

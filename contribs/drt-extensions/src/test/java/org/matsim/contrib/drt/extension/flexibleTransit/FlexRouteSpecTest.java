@@ -1,0 +1,120 @@
+package org.matsim.contrib.drt.extension.flexibleTransit;
+
+import org.junit.jupiter.api.Test;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.network.Link;
+import org.matsim.core.api.experimental.events.EventsManager;
+import org.matsim.pt.transitSchedule.TransitScheduleFactoryImpl;
+import org.matsim.pt.transitSchedule.api.*;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Mandatory stops and segments of a flexible route, read from the on-demand flags of the route profile. */
+class FlexRouteSpecTest {
+
+	private final TransitScheduleFactory f = new TransitScheduleFactoryImpl();
+	private final TransitStopFacility m0 = facility("m0"), m1 = facility("m1"), m2 = facility("m2");
+	private final TransitStopFacility o1 = facility("o1"), o2 = facility("o2"), o3 = facility("o3"), o4 = facility("o4");
+
+	@Test
+	void mandatoryStopsAndOneSegmentAfterEach_lastOneOpen() {
+		FlexRouteSpec spec = FlexRouteSpec.of(route("r", mandatory(m0), onDemand(o1), mandatory(m1), onDemand(o2), onDemand(o3),
+				mandatory(m2), onDemand(o4)));
+
+		assertThat(spec.mandatoryStops()).extracting(TransitRouteStop::getStopFacility).containsExactly(m0, m1, m2);
+		assertThat(spec.isMandatory(m1.getId())).isTrue();
+		assertThat(spec.isMandatory(o1.getId())).isFalse();
+		assertThat(spec.segments()).hasSize(3);
+		assertThat(spec.segments()).extracting(Segment::isOpenEnd).containsExactly(false, false, true);
+
+		Segment second = spec.segmentsAllowing(o3.getId()).getFirst();
+		assertThat(second.allows(o2.getId())).isTrue();
+		assertThat(spec.start(second)).isEqualTo(m1);
+		assertThat(spec.end(second)).isEqualTo(m2);
+
+		// the open segment ends at the first mandatory stop of the chained departure (same route)
+		Segment open = spec.segmentsAllowing(o4.getId()).getFirst();
+		assertThat(spec.start(open)).isEqualTo(m2);
+		assertThat(spec.end(open)).isEqualTo(m0);
+	}
+
+	@Test
+	void stopOnTheRouteOnlyAsMandatoryIsInNoSegment() {
+		FlexRouteSpec spec = FlexRouteSpec.of(route("r", mandatory(m0), mandatory(m1)));
+		assertThat(spec.segmentsAllowing(m0.getId())).isEmpty();
+		assertThat(spec.hasOnDemandStops()).isFalse();
+	}
+
+	@Test
+	void routeMustStartWithAMandatoryStop() {
+		assertThatThrownBy(() -> FlexRouteSpec.of(route("r", onDemand(o1), mandatory(m0))))
+				.hasMessageContaining("starts with on-demand stop o1");
+	}
+
+	@Test
+	void routeNeedsAMandatoryStop() {
+		assertThatThrownBy(() -> FlexRouteSpec.of(route("r"))).hasMessageContaining("no mandatory stop");
+	}
+
+	@Test
+	void chainToAnotherRouteIsRejected() {
+		TransitRoute r1 = route("r1", mandatory(m0), mandatory(m1));
+		TransitRoute r2 = route("r2", mandatory(m1), mandatory(m0));
+		Departure first = r1.getDepartures().values().iterator().next();
+		first.setChainedDepartures(List.of(f.createChainedDeparture(Id.create("line", TransitLine.class),
+				r2.getId(), r2.getDepartures().keySet().iterator().next())));
+		TransitSchedule schedule = schedule(r1, r2);
+
+		assertThatThrownBy(() -> FlexSchedule.of(schedule)).hasMessageContaining("is chained to route r2");
+	}
+
+	@Test
+	void chainOnTheSameRouteIsAccepted() {
+		TransitRoute r1 = route("r1", mandatory(m0), mandatory(m1), onDemand(o1));
+		Departure second = f.createDeparture(Id.create("d2", Departure.class), 7200);
+		r1.addDeparture(second);
+		r1.getDepartures().get(Id.create("d", Departure.class)).setChainedDepartures(List.of(
+				f.createChainedDeparture(Id.create("line", TransitLine.class), r1.getId(), second.getId())));
+		FlexSchedule flexSchedule = FlexSchedule.of(schedule(r1));
+
+		assertThat(flexSchedule.spec(r1).segments().getLast().allows(o1.getId())).isTrue();
+	}
+
+	// ---------------------------------------------------------------------------------------------------------------
+
+	private TransitStopFacility facility(String id) {
+		TransitStopFacility facility = f.createTransitStopFacility(Id.create(id, TransitStopFacility.class), null, false);
+		facility.setLinkId(Id.create(id, Link.class));
+		return facility;
+	}
+
+	private TransitRouteStop mandatory(TransitStopFacility facility) {
+		return f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).build();
+	}
+
+	private TransitRouteStop onDemand(TransitStopFacility facility) {
+		return f.createTransitRouteStopBuilder(facility).onDemand(true).build();
+	}
+
+	private TransitRoute route(String id, TransitRouteStop... stops) {
+		TransitRoute route = f.createTransitRoute(Id.create(id, TransitRoute.class), null, List.of(stops), "flex");
+		route.addDeparture(f.createDeparture(Id.create(id.equals("r2") ? "d_r2" : "d", Departure.class), 3600));
+		return route;
+	}
+
+	private TransitSchedule schedule(TransitRoute... routes) {
+		TransitSchedule schedule = f.createTransitSchedule();
+		for (TransitStopFacility facility : List.of(m0, m1, m2, o1, o2, o3, o4)) {
+			schedule.addStopFacility(facility);
+		}
+		TransitLine line = f.createTransitLine(Id.create("line", TransitLine.class));
+		for (TransitRoute route : routes) {
+			line.addRoute(route);
+		}
+		schedule.addTransitLine(line);
+		return schedule;
+	}
+}

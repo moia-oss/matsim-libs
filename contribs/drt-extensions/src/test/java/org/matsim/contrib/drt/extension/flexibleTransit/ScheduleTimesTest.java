@@ -32,7 +32,7 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 /**
  * Time windows of a fixed stop after matsim-org#5331 (variant A): latest arrival = arrival offset (last stop: latest
  * departure offset if set), earliest departure = departure offset if the stop awaits it, latest departure = latest
- * departure offset, else departure offset. On-demand route stops are rejected until segments are supported.
+ * departure offset, else departure offset. On-demand stops are no fixed stops; a route must start with a mandatory stop.
  */
 class ScheduleTimesTest {
 
@@ -97,8 +97,19 @@ class ScheduleTimesTest {
 		assertThat(task.calcEarliestDepartureTime()).isEqualTo(DEPARTURE + 400); // no awaitDeparture, no minimum stop
 	}
 
+	/** On-demand stops after the last mandatory stop (open segment) do not change which stop is the last one. */
 	@Test
-	void onDemandRouteStopsAreRejected() {
+	void lastMandatoryStopBeforeTheOpenSegmentIsTheLastStop() {
+		TransitRouteStop last = f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900)
+				.latestDepartureOffset(1000).build();
+		TransitRoute route = route(f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0).build(), last,
+				f.createTransitRouteStopBuilder(s1).onDemand(true).build());
+
+		assertThat(ScheduleTimes.latestArrivalOffset(route, last)).isEqualTo(1000);
+	}
+
+	@Test
+	void routeStartingWithAnOnDemandStopIsRejected() {
 		TransitRouteStop onDemand = f.createTransitRouteStopBuilder(s1).arrivalOffset(420).departureOffset(510)
 				.onDemand(true).build();
 		TransitSchedule schedule = schedule(route(onDemand,
@@ -108,7 +119,7 @@ class ScheduleTimesTest {
 
 		assertThatThrownBy(() -> new LineServiceManager(schedule, none, network, null, null, pool, (v, now) -> null,
 				fleet, mock(EventsManager.class), null)).isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("On-demand route stops are not supported").hasMessageContaining("s1");
+				.hasMessageContaining("starts with on-demand stop").hasMessageContaining("s1");
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------

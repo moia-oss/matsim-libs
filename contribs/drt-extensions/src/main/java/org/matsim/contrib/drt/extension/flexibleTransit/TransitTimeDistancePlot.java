@@ -302,7 +302,8 @@ public class TransitTimeDistancePlot {
      */
     private static List<StopProfile> buildStopProfiles(Network network, TransitLine line, TransitRoute route, boolean routing, Map<Id<TransitLine>, Map<Id<TransitRoute>, Map<Id<TransitStopFacility>, Map<Id<Departure>, List<Double>>>>> actualArrivals) {
 
-        List<TransitRouteStop> stops = route.getStops();
+        // the time profile of the fixed stops; on-demand stops have no schedule times
+        List<TransitRouteStop> stops = route.getStops().stream().filter(stop -> !stop.isOnDemand()).toList();
         if (stops.isEmpty()) {
             return Collections.emptyList();
         }

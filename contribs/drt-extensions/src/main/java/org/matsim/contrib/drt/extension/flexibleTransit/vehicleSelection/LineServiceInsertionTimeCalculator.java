@@ -78,12 +78,12 @@ public class LineServiceInsertionTimeCalculator {
 
             Link serviceStartLink =
                     network.getLinks().get(
-                            service.getRoute().getStops().getFirst()
+                            service.getMandatoryStops().getFirst()
                                     .getStopFacility().getLinkId());
 
             Link serviceEndLink =
                     network.getLinks().get(
-                            service.getRoute().getStops().getLast()
+                            service.getMandatoryStops().getLast()
                                     .getStopFacility().getLinkId());
 
             VrpPathWithTravelData accessPath =
@@ -267,7 +267,7 @@ public class LineServiceInsertionTimeCalculator {
 
     private double getServiceDuration(LineService service) {
         double lastArrivalOffset =
-                service.getRoute().getStops().getLast()
+                service.getMandatoryStops().getLast()
                         .getArrivalOffset().seconds();
 
         NetworkRoute route = service.getRoute().getRoute();

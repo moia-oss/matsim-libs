@@ -8,6 +8,10 @@ import org.matsim.pt.transitSchedule.api.TransitScheduleReader;
 import org.matsim.pt.transitSchedule.api.TransitScheduleWriter;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
+/**
+ * Writes the optional stops of the Kelheim line in the old format (facility attributes previous/next), which flexible transit no
+ * longer reads. Convert the result with {@link ConvertOptionalStopAttributes}.
+ */
 public class DefineOptionalStops {
 
     public static final String SCHEDULE_PATH = "/Users/nico.kuehnel/Documents/simulation/kelheim/schedule.xml";

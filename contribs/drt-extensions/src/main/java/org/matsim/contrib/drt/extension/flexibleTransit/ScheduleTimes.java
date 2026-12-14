@@ -8,7 +8,7 @@ import org.matsim.pt.transitSchedule.api.TransitRouteStop;
  * How a flexible line service reads the time fields of a mandatory route stop, as offsets from the departure of the
  * service:
  * <ul>
- * <li>latest arrival: the arrival offset; at the last stop the latest departure offset if set (it is the latest arrival
+ * <li>latest arrival: the arrival offset; at the last mandatory stop the latest departure offset if set (it is the latest arrival
  * there), else the arrival offset;</li>
  * <li>earliest departure: the departure offset if the stop awaits its departure time, else none;</li>
  * <li>latest departure: the latest departure offset if set, else the departure offset.</li>
@@ -36,7 +36,13 @@ public final class ScheduleTimes {
 		return latest.isDefined() ? latest.seconds() : stop.getDepartureOffset().seconds();
 	}
 
+	/** The last mandatory stop; on-demand stops after it belong to the open segment. */
 	private static boolean isLastStop(TransitRoute route, TransitRouteStop stop) {
-		return route.getStops().getLast() == stop;
+		for (TransitRouteStop routeStop : route.getStops().reversed()) {
+			if (!routeStop.isOnDemand()) {
+				return routeStop == stop;
+			}
+		}
+		return false;
 	}
 }

@@ -80,16 +80,12 @@ public class LineServiceManager {
         );
 
         Set<Id<Departure>> skippedChainedDepartures = new HashSet<>();
+        FlexSchedule flexSchedule = FlexSchedule.of(transitSchedule);
 
         for (TransitLine transitLine : transitSchedule.getTransitLines().values()) {
             for (TransitRoute transitRoute : transitLine.getRoutes().values()) {
-                for (TransitRouteStop routeStop : transitRoute.getStops()) {
-                    // on-demand route stops have no fixed time and must not become fixed stops; not supported yet
-                    if (routeStop.isOnDemand()) {
-                        throw new IllegalArgumentException("On-demand route stops are not supported by the flexible line service yet: stop "
-                                + routeStop.getStopFacility().getId() + " on route " + transitRoute.getId() + " of line " + transitLine.getId());
-                    }
-                }
+                // on-demand route stops have no fixed time; only the mandatory stops become fixed stops
+                FlexRouteSpec spec = flexSchedule.spec(transitRoute);
                 List<Departure> departures = transitRoute.getDepartures().values().stream()
                         .sorted(Comparator.comparingDouble(Departure::getDepartureTime))
                         .toList();
@@ -98,13 +94,14 @@ public class LineServiceManager {
                         continue;
                     }
                     LineService rootService =
-                            new LineService(transitLine, transitRoute, departure);
+                            new LineService(transitLine, transitRoute, departure, spec);
 
                     List<LineService> chainedServices = new ArrayList<>();
 
                     processChain(
                             transitLine,
                             transitRoute,
+                            spec,
                             departure,
                             skippedChainedDepartures,
                             chainedServices);
@@ -119,6 +116,7 @@ public class LineServiceManager {
     private static void processChain(
             TransitLine transitLine,
             TransitRoute transitRoute,
+            FlexRouteSpec spec,
             Departure departure,
             Set<Id<Departure>> skippedChainedDepartures,
             List<LineService> chainedServices) {
@@ -136,13 +134,15 @@ public class LineServiceManager {
                     new LineService(
                             transitLine,
                             transitRoute,
-                            followingDeparture);
+                            followingDeparture,
+                            spec);
 
             chainedServices.add(chainedService);
 
             processChain(
                     transitLine,
                     transitRoute,
+                    spec,
                     followingDeparture,
                     skippedChainedDepartures,
                     chainedServices);
@@ -445,8 +445,7 @@ public class LineServiceManager {
 
         Link lineServiceStartLink =
                 network.getLinks().get(
-                        lineService.getRoute()
-                                .getStops()
+                        lineService.getMandatoryStops()
                                 .getFirst()
                                 .getStopFacility()
                                 .getLinkId());
@@ -494,10 +493,10 @@ public class LineServiceManager {
         double stopTaskBeginTime = serviceStartTime;
 
         Gbl.assertIf(
-                !lineService.getRoute().getStops().isEmpty());
+                !lineService.getMandatoryStops().isEmpty());
 
         for (TransitRouteStop stop :
-                lineService.getRoute().getStops()) {
+                lineService.getMandatoryStops()) {
 
             Link link =
                     network.getLinks().get(

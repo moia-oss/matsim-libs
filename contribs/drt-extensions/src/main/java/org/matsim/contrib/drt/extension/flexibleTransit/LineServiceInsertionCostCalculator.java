@@ -11,6 +11,7 @@ import org.matsim.pt.transitSchedule.api.TransitSchedule;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class LineServiceInsertionCostCalculator implements InsertionCostCalculator {
@@ -61,8 +62,8 @@ public class LineServiceInsertionCostCalculator implements InsertionCostCalculat
                             TransitStopFacility doStop = stopsByLink.get(dropoff.newWaypoint.getLink().getId());
 
 
-                            boolean puFixedStop = lineService.getRoute().getStop(puStop) != null;
-                            boolean doFixedStop = lineService.getRoute().getStop(doStop) != null;
+                            boolean puFixedStop = puStop != null && lineService.getSpec().isMandatory(puStop.getId());
+                            boolean doFixedStop = doStop != null && lineService.getSpec().isMandatory(doStop.getId());
 
                             if (puFixedStop) {
                                 // is a fixed stop
@@ -127,57 +128,12 @@ public class LineServiceInsertionCostCalculator implements InsertionCostCalculat
                             }
 
 
-                            String previousAtt = "drt:" + lineService.getLine().getId().toString() + ":" + lineService.getRoute().getId().toString() + ":previous";
-                            String nextAtt = "drt:" + lineService.getLine().getId().toString() + ":" + lineService.getRoute().getId().toString() + ":next";
-
-                            Object puPrevAttribute = puStop.getAttributes().getAttribute(previousAtt);
-                            Id<TransitStopFacility> puPreviousFixedStopId = puPrevAttribute == null ? null : Id.create((String) puPrevAttribute, TransitStopFacility.class);
-
-                            Object puNextAttribute = puStop.getAttributes().getAttribute(nextAtt);
-                            Id<TransitStopFacility> puNextFixedStopId = puNextAttribute == null ? null : Id.create((String) puNextAttribute, TransitStopFacility.class);
-
-                            String doPrevAttribute = (String) doStop.getAttributes().getAttribute(previousAtt);
-                            Id<TransitStopFacility> doPreviousFixedStopId = doPrevAttribute == null ? null : Id.create(doPrevAttribute, TransitStopFacility.class);
-
-                            String doNextAttribute = (String) doStop.getAttributes().getAttribute(nextAtt);
-                            Id<TransitStopFacility> doNextFixedStopId = doNextAttribute == null ? null : Id.create(doNextAttribute, TransitStopFacility.class);
-
-                            // there is a previous stop requirement for pu
-                            if (puPreviousFixedStopId != null) {
-                                // there is another upcoming fixed stop
-                                if (beforePickupFixedStop != null) {
-                                    if (!((FixedStopTask) beforePickupFixedStop.getTask()).getStop().getStopFacility().getId().equals(puPreviousFixedStopId)) {
-                                        return INFEASIBLE_SOLUTION_COST;
-                                    }
-                                }
-                            }
-
-                            // there is a next stop requirement for pu
-                            if (puNextFixedStopId != null) {
-                                if (afterPickupFixedStop != null) {
-                                    if (!((FixedStopTask) afterPickupFixedStop.getTask()).getStop().getStopFacility().getId().equals(puNextFixedStopId)) {
-                                        return INFEASIBLE_SOLUTION_COST;
-                                    }
-                                }
-                            }
-
-                            // there is a previous stop requirement for do
-                            if (doPreviousFixedStopId != null) {
-                                // there is another upcoming fixed stop
-                                if (beforeDropoffFixedStop != null) {
-                                    if (!((FixedStopTask) beforeDropoffFixedStop.getTask()).getStop().getStopFacility().getId().equals(doPreviousFixedStopId)) {
-                                        return INFEASIBLE_SOLUTION_COST;
-                                    }
-                                }
-                            }
-
-                            // there is a next stop requirement for do
-                            if (doNextFixedStopId != null) {
-                                if (afterDropoffFixedStop != null) {
-                                    if (!((FixedStopTask) afterDropoffFixedStop.getTask()).getStop().getStopFacility().getId().equals(doNextFixedStopId)) {
-                                        return INFEASIBLE_SOLUTION_COST;
-                                    }
-                                }
+                            // segment rule, as with the former previous/next stop attributes: if the vehicle plan has a mandatory
+                            // stop before (after) the boarding or alighting, it must be the start (end) of a segment of the stop
+                            FlexRouteSpec spec = lineService.getSpec();
+                            if (!segmentRuleHolds(spec, puStop, beforePickupFixedStop, afterPickupFixedStop)
+                                    || !segmentRuleHolds(spec, doStop, beforeDropoffFixedStop, afterDropoffFixedStop)) {
+                                return INFEASIBLE_SOLUTION_COST;
                             }
                         }
 
@@ -193,5 +149,32 @@ public class LineServiceInsertionCostCalculator implements InsertionCostCalculat
             // a flexible transit mode serves line requests only, no mixed operation with ordinary drt
             return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
         }
+    }
+
+    /**
+     * A stop without segment is free. Otherwise one of its segments must fit: a mandatory stop before the boarding or alighting
+     * in the vehicle plan is the segment start, one after it the segment end. Compares stops, not departures, as before.
+     */
+    static boolean segmentRuleHolds(FlexRouteSpec spec, TransitStopFacility stop, FixedStopWaypoint before,
+                                            FixedStopWaypoint after) {
+        if (stop == null || spec.isMandatory(stop.getId())) {
+            return true;
+        }
+        List<Segment> segments = spec.segmentsAllowing(stop.getId());
+        if (segments.isEmpty()) {
+            return true;
+        }
+        for (Segment segment : segments) {
+            boolean startFits = before == null || stopOf(before).equals(spec.start(segment).getId());
+            boolean endFits = after == null || stopOf(after).equals(spec.end(segment).getId());
+            if (startFits && endFits) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Id<TransitStopFacility> stopOf(FixedStopWaypoint waypoint) {
+        return ((FixedStopTask) waypoint.getTask()).getStop().getStopFacility().getId();
     }
 }

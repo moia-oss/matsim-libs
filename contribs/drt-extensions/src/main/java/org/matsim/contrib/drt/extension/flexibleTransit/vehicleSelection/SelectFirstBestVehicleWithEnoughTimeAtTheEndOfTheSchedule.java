@@ -18,7 +18,7 @@ public class SelectFirstBestVehicleWithEnoughTimeAtTheEndOfTheSchedule implement
         double departureTime = serviceChain.service().getDeparture().getDepartureTime();
         double lastArrivalTime =  serviceChain.chainedServices().getLast().getDeparture().getDepartureTime() +
                 ScheduleTimes.latestArrivalOffset(serviceChain.chainedServices().getLast().getRoute(),
-                        serviceChain.chainedServices().getLast().getRoute().getStops().getLast());
+                        serviceChain.chainedServices().getLast().getMandatoryStops().getLast());
 
         for (VehicleEntry vehicleEntry : vehicleEntries.values()) {
 

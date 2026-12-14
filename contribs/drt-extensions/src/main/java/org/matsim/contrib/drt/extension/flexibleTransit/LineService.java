@@ -9,6 +9,7 @@ import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -18,6 +19,7 @@ public class LineService {
     private final TransitLine line;
     private final TransitRoute route;
     private final Departure departure;
+    private final FlexRouteSpec spec;
 
     private final Map<Id<Link>, TransitRouteStop> routeStopsByLink = new IdMap<>(Link.class);
 
@@ -25,11 +27,16 @@ public class LineService {
     private int lastCheckpointIdx = -1;
 
     public LineService(TransitLine line, TransitRoute route, Departure departure) {
+        this(line, route, departure, FlexRouteSpec.of(route));
+    }
+
+    public LineService(TransitLine line, TransitRoute route, Departure departure, FlexRouteSpec spec) {
         this.line = line;
         this.route = route;
         this.departure = departure;
+        this.spec = spec;
 
-        for (TransitRouteStop stop : route.getStops()) {
+        for (TransitRouteStop stop : spec.mandatoryStops()) {
             routeStopsByLink.put(stop.getStopFacility().getLinkId(), stop);
         }
     }
@@ -54,6 +61,15 @@ public class LineService {
         return departure;
     }
 
+    public FlexRouteSpec getSpec() {
+        return spec;
+    }
+
+    /** The mandatory stops of the route, which this service serves as fixed stops. */
+    public List<TransitRouteStop> getMandatoryStops() {
+        return spec.mandatoryStops();
+    }
+
     public Optional<TransitRouteStop> getRouteStop(Link link) {
         return Optional.ofNullable(routeStopsByLink.get(link.getId()));
     }
@@ -65,15 +81,15 @@ public class LineService {
 	 */
     public boolean advance(TransitRouteStop stop) {
         lastCheckpointIdx++;
-        Verify.verify(route.getStops().get(lastCheckpointIdx).equals(stop));
-        if(route.getStops().size() - 1 == lastCheckpointIdx) {
+        Verify.verify(getMandatoryStops().get(lastCheckpointIdx).equals(stop));
+        if(getMandatoryStops().size() - 1 == lastCheckpointIdx) {
             return true;
         }
         return false;
     }
 
     public Optional<TransitRouteStop> getLastCheckpoint() {
-        return lastCheckpointIdx < 0 ? Optional.empty() : Optional.of(route.getStops().get(lastCheckpointIdx));
+        return lastCheckpointIdx < 0 ? Optional.empty() : Optional.of(getMandatoryStops().get(lastCheckpointIdx));
     }
 
     public OptionalInt getLastCheckpointIdx() {
