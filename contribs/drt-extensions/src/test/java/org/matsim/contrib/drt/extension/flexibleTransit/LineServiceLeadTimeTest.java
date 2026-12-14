@@ -2,7 +2,11 @@ package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import java.util.Optional;
@@ -24,16 +28,17 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 
 /**
- * The lead time is when {@link LineServiceManager#doSimStep} offers a line service to the vehicle selection: when
- * {@code departure == now + lead}. Default 1800 s; a departure earlier than the lead (after the simulation start) is
- * never offered. The selection strategy here refuses every service, which the manager reports with an exception, so
- * "offered" is "doSimStep throws".
+ * The lead time is when {@link LineServiceManager#doSimStep} offers a line service to the vehicle selection: once
+ * {@code departure <= now + lead}, exactly once. Default 1800 s; a departure already closer at the first step is offered at
+ * that step. The selection strategy here refuses every service, which the manager reports with a
+ * {@link LineServiceCancelledEvent}, so "offered" is "a cancellation event is thrown".
  */
 class LineServiceLeadTimeTest {
 
 	private static final double EARLY_DEPARTURE = 480; // 00:08, earlier than the default lead of 1800 s
 
 	private final ForkJoinPool pool = new ForkJoinPool(1);
+	private final EventsManager events = mock(EventsManager.class);
 
 	@AfterEach
 	void tearDown() {
@@ -57,9 +62,9 @@ class LineServiceLeadTimeTest {
 		Fleet fleet = com.google.common.collect.ImmutableMap::<Id<DvrpVehicle>, DvrpVehicle>of;
 		return leadTimeS == null
 				? new LineServiceManager(schedule, refuseAll, null, null, null, pool, (v, now) -> null, fleet,
-				mock(EventsManager.class), null)
+				events, null)
 				: new LineServiceManager(schedule, refuseAll, null, null, null, pool, (v, now) -> null, fleet,
-				mock(EventsManager.class), null, leadTimeS);
+				events, null, leadTimeS);
 	}
 
 	@Test
@@ -68,23 +73,29 @@ class LineServiceLeadTimeTest {
 		LineServiceManager manager = manager(3600, null);
 
 		manager.doSimStep(1799); // 1801 s ahead: not yet
-		assertThatThrownBy(() -> manager.doSimStep(1800)).hasMessageContaining("could not find a vehicle");
+		verify(events, never()).processEvent(any());
+		manager.doSimStep(1800);
+		verify(events, times(1)).processEvent(any(LineServiceCancelledEvent.class));
 	}
 
 	@Test
-	void aDepartureBeforeTheDefaultLeadIsNeverOffered() {
+	void aDepartureBeforeTheDefaultLeadIsOfferedAtTheFirstStep_once() {
 		LineServiceManager manager = manager(EARLY_DEPARTURE, null);
 
 		for (int now = 0; now <= 600; now++) {
-			manager.doSimStep(now); // never throws: now + 1800 is already past the departure at 480 s
+			manager.doSimStep(now); // now + 1800 is already past the departure at 480 s
 		}
+		verify(events, times(1)).processEvent(any(LineServiceCancelledEvent.class));
 	}
 
 	@Test
 	void aShorterLeadOffersTheEarlyDeparture() {
 		LineServiceManager manager = manager(EARLY_DEPARTURE, 480.0);
 
-		assertThatThrownBy(() -> manager.doSimStep(0)).hasMessageContaining("could not find a vehicle");
+		manager.doSimStep(-1);
+		verify(events, never()).processEvent(any());
+		manager.doSimStep(0);
+		verify(events, times(1)).processEvent(any(LineServiceCancelledEvent.class));
 	}
 
 	@Test

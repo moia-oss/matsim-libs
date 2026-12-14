@@ -90,6 +90,10 @@ public class LineServiceModule extends AbstractDvrpModeModule {
 
         bindModal(DrtStopNetwork.class).toProvider(new FlexibleTransitStopNetworkProvider(getConfig(), drtCfg, flexParams)).asEagerSingleton();
 
+        LineServiceCancellationCounter cancellations = new LineServiceCancellationCounter(getMode());
+        addEventHandlerBinding().toInstance(cancellations);
+        addControlerListenerBinding().toInstance(cancellations);
+
         if (drtCfg.getPrebookingParams().isPresent()) {
             bindModal(StopTimeCalculator.class).toProvider(modalProvider(getter -> {
                 PassengerStopDurationProvider provider = getter.getModal(PassengerStopDurationProvider.class);

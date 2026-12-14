@@ -1,6 +1,8 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import com.google.common.base.Verify;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.IdMap;
 import org.matsim.api.core.v01.network.Link;
@@ -23,22 +25,21 @@ import org.matsim.pt.transitSchedule.api.*;
 
 import java.util.*;
 import java.util.concurrent.ForkJoinPool;
-import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 
 public class LineServiceManager {
 
-    /** Seconds before its departure at which a line service (chain) is scheduled on a vehicle. */
+    /**
+     * Seconds before its departure at which a line service (chain) is scheduled on a vehicle. A chain whose departure is
+     * already closer at the first simulation step is scheduled at that step. Requests can only be made to line services that
+     * are already scheduled. See {@link LineServiceDispatcher}.
+     */
     public static final double DEFAULT_LEAD_TIME_S = 1800;
 
-    /**
-     * See {@link #DEFAULT_LEAD_TIME_S}. A line service is scheduled when {@code departure time == now + leadTimeS}, so a
-     * departure earlier than the lead time (after the simulation start) is never scheduled. Requests can only be made
-     * to line services that are already scheduled. The comparison is exact: use whole seconds.
-     */
-    private final double leadTimeS;
+    private static final Logger log = LogManager.getLogger(LineServiceManager.class);
 
-    private final SortedSet<LineServiceChain> services;
+    private final LineServiceDispatcher dispatcher;
+    private final String mode;
     private final DrtTaskFactory taskFactory;
 
     private final Network network;
@@ -49,10 +50,7 @@ public class LineServiceManager {
     private final ForkJoinPool forkJoinPool;
     private final Fleet fleet;
     private final EventsManager eventsManager;
-    private final Map<Id<DvrpVehicle>, Queue<LineService>> activeLineServiceVehicles = new IdMap<>(DvrpVehicle.class);
-
-    //TODO solve this via injection
-    private final FlexibleTransitVehicleSelectionStrategy vehicleSelectionStrategy;
+    private final Map<Id<DvrpVehicle>, LinkedList<LineService>> activeLineServiceVehicles = new IdMap<>(DvrpVehicle.class);
 
     /** Line services are scheduled {@link #DEFAULT_LEAD_TIME_S} before their departure. */
     public LineServiceManager(TransitSchedule transitSchedule, FlexibleTransitVehicleSelectionStrategy insertionStrategy, Network network, TravelTime travelTime, LeastCostPathCalculator router, ForkJoinPool forkJoinPool, VehicleEntry.EntryFactory vehicleEntryFactory, Fleet fleet, EventsManager eventsManager, DrtTaskFactory taskFactory) {
@@ -61,10 +59,16 @@ public class LineServiceManager {
 
     /** @param leadTimeS seconds before its departure at which a line service is scheduled on a vehicle */
     public LineServiceManager(TransitSchedule transitSchedule, FlexibleTransitVehicleSelectionStrategy insertionStrategy, Network network, TravelTime travelTime, LeastCostPathCalculator router, ForkJoinPool forkJoinPool, VehicleEntry.EntryFactory vehicleEntryFactory, Fleet fleet, EventsManager eventsManager, DrtTaskFactory taskFactory, double leadTimeS) {
-        if (!(leadTimeS >= 0)) {
-            throw new IllegalArgumentException("The line service lead time must be 0 or more seconds, but is " + leadTimeS);
-        }
-        this.leadTimeS = leadTimeS;
+        this(transitSchedule, insertionStrategy, network, travelTime, router, forkJoinPool, vehicleEntryFactory, fleet, eventsManager, taskFactory, leadTimeS, "drt");
+    }
+
+    /**
+     * @param leadTimeS seconds before its departure at which a line service is scheduled on a vehicle
+     * @param mode      DRT mode written to the line service events
+     */
+    public LineServiceManager(TransitSchedule transitSchedule, FlexibleTransitVehicleSelectionStrategy insertionStrategy, Network network, TravelTime travelTime, LeastCostPathCalculator router, ForkJoinPool forkJoinPool, VehicleEntry.EntryFactory vehicleEntryFactory, Fleet fleet, EventsManager eventsManager, DrtTaskFactory taskFactory, double leadTimeS, String mode) {
+        this.dispatcher = new LineServiceDispatcher(LineServiceChains.of(transitSchedule), leadTimeS, insertionStrategy);
+        this.mode = mode;
         this.taskFactory = taskFactory;
         this.network = network;
         this.travelTime = travelTime;
@@ -73,125 +77,45 @@ public class LineServiceManager {
         this.vehicleEntryFactory = vehicleEntryFactory;
         this.fleet = fleet;
         this.eventsManager = eventsManager;
-        this.services = new TreeSet<>(
-                Comparator
-                        .comparingDouble((ToDoubleFunction<LineServiceChain>) chain -> chain.service().getDeparture().getDepartureTime())
-                        .thenComparing(chain -> chain.service().getRoute().getId())
-        );
-
-        Set<Id<Departure>> skippedChainedDepartures = new HashSet<>();
-        FlexSchedule flexSchedule = FlexSchedule.of(transitSchedule);
-
-        for (TransitLine transitLine : transitSchedule.getTransitLines().values()) {
-            for (TransitRoute transitRoute : transitLine.getRoutes().values()) {
-                // on-demand route stops have no fixed time; only the mandatory stops become fixed stops
-                FlexRouteSpec spec = flexSchedule.spec(transitRoute);
-                List<Departure> departures = transitRoute.getDepartures().values().stream()
-                        .sorted(Comparator.comparingDouble(Departure::getDepartureTime))
-                        .toList();
-                for (Departure departure : departures) {
-                    if(skippedChainedDepartures.contains(departure.getId())) {
-                        continue;
-                    }
-                    LineService rootService =
-                            new LineService(transitLine, transitRoute, departure, spec);
-
-                    List<LineService> chainedServices = new ArrayList<>();
-
-                    processChain(
-                            transitLine,
-                            transitRoute,
-                            spec,
-                            departure,
-                            skippedChainedDepartures,
-                            chainedServices);
-
-                    services.add(new LineServiceChain(rootService, chainedServices));
-                }
-            }
-        }
-        vehicleSelectionStrategy = insertionStrategy;
-    }
-
-    private static void processChain(
-            TransitLine transitLine,
-            TransitRoute transitRoute,
-            FlexRouteSpec spec,
-            Departure departure,
-            Set<Id<Departure>> skippedChainedDepartures,
-            List<LineService> chainedServices) {
-
-        for (ChainedDeparture chainedDeparture : departure.getChainedDepartures()) {
-
-            skippedChainedDepartures.add(
-                    chainedDeparture.getChainedDepartureId());
-
-            Departure followingDeparture =
-                    transitRoute.getDepartures()
-                            .get(chainedDeparture.getChainedDepartureId());
-
-            LineService chainedService =
-                    new LineService(
-                            transitLine,
-                            transitRoute,
-                            followingDeparture,
-                            spec);
-
-            chainedServices.add(chainedService);
-
-            processChain(
-                    transitLine,
-                    transitRoute,
-                    spec,
-                    followingDeparture,
-                    skippedChainedDepartures,
-                    chainedServices);
-        }
     }
 
     public void doSimStep(double now) {
-
-        List<LineServiceChain> schedulableServiceChains = new ArrayList<>();
-        for (LineServiceChain lineServiceChain : services) {
-            if (lineServiceChain.service().getDeparture().getDepartureTime() > now + leadTimeS) {
-                break;
-            }
-            if(lineServiceChain.service().getDeparture().getDepartureTime() == now + leadTimeS) {
-                schedulableServiceChains.add(lineServiceChain);
-            }
+        List<LineServiceChain> due = dispatcher.due(now);
+        if (due.isEmpty()) {
+            return;
         }
+        var vehicleEntries = forkJoinPool.submit(() -> fleet.getVehicles()
+                .values()
+                .parallelStream()
+                .map(v -> vehicleEntryFactory.create(v, now))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(e -> e.vehicle.getId(), e -> e))).join();
 
-
-        if (!schedulableServiceChains.isEmpty()) {
-            var vehicleEntries = forkJoinPool.submit(() -> fleet.getVehicles()
-                    .values()
-                    .parallelStream()
-                    .map(v -> vehicleEntryFactory.create(v, now))
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toMap(e -> e.vehicle.getId(), e -> e))).join();
-
-            Iterator<LineServiceChain> chainIterator = schedulableServiceChains.iterator();
-
-            while(chainIterator.hasNext()) {
-
-                LineServiceChain chain = chainIterator.next();
-
-                Optional<FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion> selected = vehicleSelectionStrategy.selectVehicle(now, vehicleEntries, chain);
-                if(selected.isPresent()) {
-                    scheduleLineServiceChain(chain, selected.get(), now);
-                    vehicleEntries.remove(selected.get().vehicleEntry().vehicle.getId());
-                    VehicleEntry updated = vehicleEntryFactory.create(selected.get().vehicleEntry().vehicle, now);
-                    if(updated != null) {
-                        vehicleEntries.put(selected.get().vehicleEntry().vehicle.getId(), updated);
+        for (LineServiceChain chain : due) {
+            switch (dispatcher.decide(now, vehicleEntries, chain)) {
+                case LineServiceDispatcher.Assigned assigned -> {
+                    DvrpVehicle vehicle = assigned.insertion().vehicleEntry().vehicle;
+                    scheduleLineServiceChain(chain, assigned.insertion(), now);
+                    vehicleEntries.remove(vehicle.getId());
+                    VehicleEntry updated = vehicleEntryFactory.create(vehicle, now);
+                    if (updated != null) {
+                        vehicleEntries.put(vehicle.getId(), updated);
                     }
-                    chainIterator.remove();
-                } else {
-                    // TODO throw analysis event instead of hard RTE
-                    throw new RuntimeException("could not find a vehicle to schedule line service chain with first departure "
-                            + chain.service().getDeparture().getId());
                 }
+                case LineServiceDispatcher.Cancelled cancelled -> cancel(cancelled.chain(), now);
             }
         }
+    }
+
+    /** No vehicle for the chain: none of its departures is served, requests for them are rejected (F6). */
+    private void cancel(LineServiceChain chain, double now) {
+        LineService first = chain.service();
+        int services = chain.allServices().size();
+        log.warn("No vehicle found for the line service chain of line {}, route {}, first departure {} at {}: {} departures cancelled",
+                first.getLine().getId(), first.getRoute().getId(), first.getDeparture().getId(),
+                first.getDeparture().getDepartureTime(), services);
+        eventsManager.processEvent(new LineServiceCancelledEvent(now, mode, first.getLine().getId(), first.getRoute().getId(),
+                first.getDeparture().getDepartureTime(), services));
     }
 
     private void scheduleLineServiceChain(
@@ -228,62 +152,22 @@ public class LineServiceManager {
         final double fromTime;
 
         if (insertionIndex == 0) {
-
-            if (vehicleEntry.stops.isEmpty()) {
-                /*
-                 * The vehicle has no stops. This is the old behaviour:
-                 * truncate the current stay and start from now.
-                 */
-                DrtStayTask currentTask =
-                        (DrtStayTask) schedule.getCurrentTask();
-
-                while (currentTask != Schedules.getLastTask(schedule)) {
-                    schedule.removeLastTask();
-                }
-
-                currentTask.setEndTime(now);
-
-                fromLink = currentTask.getLink();
-                fromTime = now;
-
-            } else {
-                /*
-                 * The LineService is inserted before the first stop.
-                 *
-                 * Keep everything up to the task before the first stop.
-                 */
-                DrtStopTask firstStop =
-                        vehicleEntry.stops.getFirst().getTask();
-
-                while (schedule.getTasks().size() > firstStop.getTaskIdx()) {
-                    schedule.removeLastTask();
-                }
-
-                Task currentTask = schedule.getCurrentTask();
-
-                if (currentTask instanceof DrtStayTask stayTask) {
-                    stayTask.setEndTime(now);
-
-                } else if (currentTask instanceof DrtDriveTask) {
-                    /*
-                     * The diversion point of the current drive is already represented by vehicleEntry.start.
-                     * Here, we only remove the planned tasks after the ongoing drive (e.g. a stay before the first stop).
-                     * The ongoing drive itself is kept and diverted later in addLineService.
-                     */
-                    while (Schedules.getLastTask(schedule) != currentTask) {
-                        schedule.removeLastTask();
-                    }
-
-                } else {
-                    throw new IllegalStateException(
-                            "Unexpected current task for insertion before first stop: "
-                                    + currentTask);
-                }
-
-                fromLink = vehicleEntry.start.getLink();
-                fromTime = vehicleEntry.start.getDepartureTime();
-
+            /*
+             * The line services start from the vehicle's start waypoint: everything after the current task is rebuilt, the
+             * existing stops are re-added after the line services. An ongoing stay ends now; an ongoing drive is diverted in
+             * addLineService (F4: also without further stops); an ongoing stop is finished first (F5).
+             */
+            Task currentTask = schedule.getCurrentTask();
+            while (Schedules.getLastTask(schedule) != currentTask) {
+                schedule.removeLastTask();
             }
+            if (currentTask instanceof DrtStayTask stayTask) {
+                stayTask.setEndTime(now);
+            } else if (!(currentTask instanceof DriveTask) && !(currentTask instanceof DrtStopTask)) {
+                throw new IllegalStateException("Unexpected current task for a line service insertion at index 0: " + currentTask);
+            }
+            fromLink = vehicleEntry.start.getLink();
+            fromTime = vehicleEntry.start.getDepartureTime();
 
         } else {
 
@@ -423,11 +307,9 @@ public class LineServiceManager {
                         chain.service().getRoute().getId(),
                         chain.service().getDeparture().getDepartureTime()));
 
-        activeLineServiceVehicles
-                .computeIfAbsent(
-                        vehicleEntry.vehicle.getId(),
-                        k -> new LinkedList<>())
-                .addAll(chain.allServices());
+        addInDepartureOrder(
+                activeLineServiceVehicles.computeIfAbsent(vehicleEntry.vehicle.getId(), k -> new LinkedList<>()),
+                chain.allServices());
 
     }
 
@@ -567,6 +449,20 @@ public class LineServiceManager {
         //return last FixedStopTask
         return previous;
 
+    }
+
+    /** Keeps the vehicle's line services in departure order, also if a chain is inserted before services already queued (F10). */
+    static void addInDepartureOrder(LinkedList<LineService> queue, List<LineService> services) {
+        for (LineService service : services) {
+            ListIterator<LineService> it = queue.listIterator();
+            while (it.hasNext()) {
+                if (LineServiceChains.DEPARTURE_ORDER.compare(it.next(), service) > 0) {
+                    it.previous();
+                    break;
+                }
+            }
+            it.add(service);
+        }
     }
 
     public Map<Id<DvrpVehicle>, Queue<LineService>> getActiveLineServiceVehicles() {

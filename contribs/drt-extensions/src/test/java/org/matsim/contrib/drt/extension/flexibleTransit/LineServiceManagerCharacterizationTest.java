@@ -1,9 +1,12 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,6 +16,9 @@ import java.util.function.ToIntFunction;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.matsim.api.core.v01.events.Event;
+import org.matsim.contrib.dvrp.tracker.OnlineDriveTaskTracker;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
@@ -33,6 +39,7 @@ import org.matsim.contrib.dvrp.fleet.FleetSpecificationImpl;
 import org.matsim.contrib.dvrp.fleet.Fleets;
 import org.matsim.contrib.dvrp.fleet.ImmutableDvrpVehicleSpecification;
 import org.matsim.contrib.dvrp.load.IntegerLoadType;
+import org.matsim.contrib.dvrp.path.DivertedVrpPath;
 import org.matsim.contrib.dvrp.path.VrpPathWithTravelData;
 import org.matsim.contrib.dvrp.path.VrpPaths;
 import org.matsim.contrib.dvrp.schedule.Schedule;
@@ -55,9 +62,9 @@ import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 /**
- * Characterisation of the vehicle assignment in {@link LineServiceManager} before the redesign (MOB-1747): how a chain of
- * line services is placed on a vehicle schedule, and the known failures. Tests named {@code knownBug...} assert today's
- * wrong behaviour; they must be inverted when the bug is fixed.
+ * Characterisation of the vehicle assignment in {@link LineServiceManager} (MOB-1747): how a chain of line services is
+ * placed on a vehicle schedule. The known failures F4, F5, F6 and F10 were asserted here as {@code knownBug...} and are fixed
+ * since MOB-1752; the tests now assert the fixed behaviour.
  * <p>
  * Network: nodes 0..5 on a line, 1000 m apart, 10 m/s. Route with stops s1 (link 3_4, offset 0) and s2 (link 4_5, offset
  * 300 s). The vehicle selection is fixed per test (vehicle and insertion index); vehicle entries are built from the
@@ -148,21 +155,33 @@ class LineServiceManagerCharacterizationTest {
 		assertThat(fixedStops(vehicle).getFirst().getBeginTime()).isEqualTo(7200);
 	}
 
-	/** No vehicle for a chain: the simulation stops with a RuntimeException (F6, to become an event). */
+	/** No vehicle for a chain: the chain is cancelled with an event, the simulation goes on (F6, fixed in MOB-1752). */
 	@Test
-	void knownBug_F6_noVehicleAbortsTheSimulation() {
+	void noVehicle_chainIsCancelledWithAnEvent() {
 		DvrpVehicle vehicle = idleVehicle(link("0_1"));
 		FlexibleTransitVehicleSelectionStrategy none = (now, entries, chain) -> Optional.empty();
-		LineServiceManager manager = new LineServiceManager(schedule(List.of(new Dep("d1", 7200, null))), none, network,
-				travelTime, router, pool, this::entryOf, fleetOf(vehicle), mock(EventsManager.class), taskFactory);
+		EventsManager events = mock(EventsManager.class);
+		LineServiceManager manager = new LineServiceManager(schedule(List.of(new Dep("d1", 7200, "d2"), new Dep("d2", 8400, null))),
+				none, network, travelTime, router, pool, this::entryOf, fleetOf(vehicle), events, taskFactory, LEAD, "flexMode");
 
-		assertThatThrownBy(() -> manager.doSimStep(7200 - LEAD)).isInstanceOf(RuntimeException.class)
-				.hasMessageContaining("could not find a vehicle to schedule line service chain with first departure d1");
+		manager.doSimStep(7200 - LEAD);
+
+		ArgumentCaptor<Event> captor = ArgumentCaptor.forClass(Event.class);
+		verify(events).processEvent(captor.capture());
+		assertThat(captor.getValue()).isInstanceOfSatisfying(LineServiceCancelledEvent.class, e -> {
+			assertThat(e.getMode()).isEqualTo("flexMode");
+			assertThat(e.getDepartureTime()).isEqualTo(7200);
+			assertThat(e.getServices()).isEqualTo(2);
+		});
+		assertThat(fixedStops(vehicle)).isEmpty();
+		assertThat(manager.getActiveLineServiceVehicles()).isEmpty();
+		manager.doSimStep(7200 - LEAD + 1); // not offered again
+		verify(events, times(1)).processEvent(any());
 	}
 
-	/** Vehicle without stops but driving (e.g. rebalancing): the current task is cast to a stay task (F4). */
+	/** Vehicle without stops but driving (e.g. rebalancing): the drive is diverted to the line start (F4, fixed in MOB-1752). */
 	@Test
-	void knownBug_F4_vehicleDrivingWithoutStopsIsCastToStay() {
+	void vehicleDrivingWithoutStops_driveIsDiverted() {
 		DvrpVehicle vehicle = vehicle(link("0_1"));
 		Schedule s = vehicle.getSchedule();
 		double now = 7200 - LEAD;
@@ -173,17 +192,29 @@ class LineServiceManagerCharacterizationTest {
 		s.addTask(taskFactory.createStayTask(vehicle, rebalancing.getEndTime(), SERVICE_END, link("2_3")));
 		s.nextTask();
 		s.nextTask(); // rebalancing drive is the current task
+		// diversion right at the start of the drive; applies the new path like OnlineDriveTaskTrackerImpl
+		OnlineDriveTaskTracker tracker = mock(OnlineDriveTaskTracker.class);
+		doAnswer(invocation -> {
+			VrpPathWithTravelData newSubPath = invocation.getArgument(0);
+			rebalancing.pathDiverted(new DivertedVrpPath(path, newSubPath, 0), newSubPath.getArrivalTime());
+			return null;
+		}).when(tracker).divertPath(any());
+		rebalancing.initTaskTracker(tracker);
 
 		LineServiceManager manager = manager(schedule(List.of(new Dep("d1", 7200, null))), vehicle, entry -> 0);
+		manager.doSimStep(now);
 
-		assertThatThrownBy(() -> manager.doSimStep(now)).isInstanceOf(ClassCastException.class)
-				.hasMessageContaining("DrtDriveTask").hasMessageContaining("DrtStayTask")
-				.satisfies(e -> assertThat(e.getStackTrace()[0].getMethodName()).isEqualTo("scheduleLineServiceChain"));
+		verify(tracker, times(1)).divertPath(any());
+		// the stay after the rebalancing drive is gone, the line follows the (diverted) drive directly
+		assertThat(s.getTasks().get(rebalancing.getTaskIdx() + 1)).isNotInstanceOf(DrtDriveTask.class);
+		assertThat(fixedStops(vehicle)).extracting(t -> t.getStop().getStopFacility().getId().toString())
+				.containsExactly("s1", "s2");
+		assertThat(fixedStops(vehicle).getFirst().getBeginTime()).isEqualTo(7200);
 	}
 
-	/** Insertion at index 0 while the vehicle is in an ongoing stop with further stops ahead (F5). */
+	/** Insertion at index 0 during an ongoing stop: the stop ends first, its later stops follow the line (F5, fixed in MOB-1752). */
 	@Test
-	void knownBug_F5_insertionAtIndex0DuringOngoingStopThrows() {
+	void insertionAtIndex0DuringOngoingStop_lineStartsAfterTheStop() {
 		DvrpVehicle vehicle = vehicle(link("0_1"));
 		Schedule s = vehicle.getSchedule();
 		double now = 7200 - LEAD;
@@ -196,17 +227,28 @@ class LineServiceManagerCharacterizationTest {
 		s.nextTask(); // the stop is ongoing
 
 		LineServiceManager manager = manager(schedule(List.of(new Dep("d1", 7200, null))), vehicle, entry -> 0);
+		manager.doSimStep(now);
 
-		assertThatThrownBy(() -> manager.doSimStep(now)).isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("Unexpected current task for insertion before first stop");
+		List<? extends Task> tasks = s.getTasks();
+		assertThat(tasks.get(ongoing.getTaskIdx())).isSameAs(ongoing);
+		assertThat(ongoing.getEndTime()).isEqualTo(now + 30);
+		assertThat(tasks.get(ongoing.getTaskIdx() + 1)).isInstanceOf(DrtDriveTask.class);
+		assertThat(((DrtDriveTask) tasks.get(ongoing.getTaskIdx() + 1)).getBeginTime()).isEqualTo(now + 30);
+		List<FixedStopTask> fixed = fixedStops(vehicle);
+		assertThat(fixed).hasSize(2);
+		// the former next stop (link 1_2) is re-added after the line service
+		DrtStopTask readded = tasks.stream().filter(DrtStopTask.class::isInstance).map(DrtStopTask.class::cast)
+				.filter(t -> !(t instanceof FixedStopTask) && t != ongoing).findFirst().orElseThrow();
+		assertThat(readded.getLink()).isEqualTo(link("1_2"));
+		assertThat(readded.getTaskIdx()).isGreaterThan(fixed.getLast().getTaskIdx());
 	}
 
 	/**
-	 * A chain inserted between two services already on the vehicle is appended at the tail of the vehicle's queue (F10).
-	 * The vehicle then runs d1, d3, d2, but the queue says d1, d2, d3: the arrival at the end of d3 fails.
+	 * A chain inserted between two services already on the vehicle is queued in departure order (F10, fixed in MOB-1752).
+	 * The vehicle runs d1, d3, d2, and so does the queue: all arrivals pass.
 	 */
 	@Test
-	void knownBug_F10_chainInsertedBeforeQueuedServicesBreaksTheQueueOrder() {
+	void chainInsertedBeforeQueuedServices_queueFollowsDepartureOrder() {
 		DvrpVehicle vehicle = idleVehicle(link("0_1"));
 		// d1 chained to d2 two hours later; d3 departs in between
 		TransitSchedule schedule = schedule(List.of(new Dep("d1", 7200, "d2"), new Dep("d2", 14400, null),
@@ -221,19 +263,10 @@ class LineServiceManagerCharacterizationTest {
 		assertThat(stops).extracting(t -> t.getLineService().getDeparture().getId().toString())
 				.containsExactly("d1", "d1", "d3", "d3", "d2", "d2");
 		assertThat(manager.getActiveLineServiceVehicles().get(vehicle.getId()))
-				.extracting(t -> t.getDeparture().getId().toString()).containsExactly("d1", "d2", "d3");
+				.extracting(t -> t.getDeparture().getId().toString()).containsExactly("d1", "d3", "d2");
 
-		manager.arrival(vehicle, stops.get(0));
-		manager.arrival(vehicle, stops.get(1));
-		manager.arrival(vehicle, stops.get(2));
-		// d3 ends next, but the head of the queue is d2: the check in arrival() fails, not the stop order of d3
-		assertThat(manager.getActiveLineServiceVehicles().get(vehicle.getId()).peek().getDeparture().getId().toString())
-				.isEqualTo("d2");
-		assertThatThrownBy(() -> manager.arrival(vehicle, stops.get(3)))
-				.isInstanceOf(com.google.common.base.VerifyException.class)
-				.satisfies(e -> assertThat(java.util.Arrays.stream(e.getStackTrace())
-						.filter(f -> f.getClassName().startsWith("org.matsim")).findFirst().orElseThrow().getMethodName())
-						.isEqualTo("arrival"));
+		stops.forEach(t -> manager.arrival(vehicle, t));
+		assertThat(manager.getActiveLineServiceVehicles()).doesNotContainKey(vehicle.getId());
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
@@ -266,7 +299,8 @@ class LineServiceManagerCharacterizationTest {
 		double[] slack = new double[stops.size() + 2];
 		List<Double> stays = new ArrayList<>();
 		stops.forEach(x -> stays.add(0.));
-		return new VehicleEntry(vehicle, new Waypoint.Start(current, startLink, now, loadType.getEmptyLoad()),
+		double startTime = current instanceof DrtStopTask ? current.getEndTime() : now; // as VehicleDataEntryFactoryImpl
+		return new VehicleEntry(vehicle, new Waypoint.Start(current, startLink, startTime, loadType.getEmptyLoad()),
 				com.google.common.collect.ImmutableList.copyOf(stops), slack, stays, now);
 	}
 

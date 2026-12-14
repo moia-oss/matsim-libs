@@ -16,9 +16,10 @@ public class SelectFirstBestVehicleWithEnoughTimeAtTheEndOfTheSchedule implement
         LineServiceInsertion selected = null;
 
         double departureTime = serviceChain.service().getDeparture().getDepartureTime();
-        double lastArrivalTime =  serviceChain.chainedServices().getLast().getDeparture().getDepartureTime() +
-                ScheduleTimes.latestArrivalOffset(serviceChain.chainedServices().getLast().getRoute(),
-                        serviceChain.chainedServices().getLast().getMandatoryStops().getLast());
+        // the last service of the chain, also if the chain has a single departure (F14)
+        var lastService = serviceChain.allServices().getLast();
+        double lastArrivalTime = lastService.getDeparture().getDepartureTime() +
+                ScheduleTimes.latestArrivalOffset(lastService.getRoute(), lastService.getMandatoryStops().getLast());
 
         for (VehicleEntry vehicleEntry : vehicleEntries.values()) {
 
