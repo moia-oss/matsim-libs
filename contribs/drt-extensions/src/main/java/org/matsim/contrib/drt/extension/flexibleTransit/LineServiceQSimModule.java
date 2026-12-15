@@ -10,6 +10,7 @@ import org.matsim.contrib.drt.optimizer.depot.DepotFinder;
 import org.matsim.contrib.drt.optimizer.insertion.CostCalculationStrategy;
 import org.matsim.contrib.drt.optimizer.insertion.DefaultInsertionCostCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionCostCalculator;
+import org.matsim.contrib.drt.optimizer.insertion.RequestFleetFilter;
 import org.matsim.contrib.drt.optimizer.insertion.UnplannedRequestInserter;
 import org.matsim.contrib.drt.optimizer.rebalancing.RebalancingStrategy;
 import org.matsim.contrib.drt.prebooking.PrebookingActionCreator;
@@ -120,11 +121,20 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
                             getter.getModal(LineServiceManager.class));
                 }));
 
+        bindModal(SegmentFilter.class).toProvider(modalProvider(
+                getter -> new SegmentFilter(flexParams.getStopFlexibility(), scenario.getTransitSchedule())))
+                .asEagerSingleton();
+
         bindModal(InsertionCostCalculator.class).toProvider(modalProvider(
                 getter -> new LineServiceInsertionCostCalculator(getter.getModal(LineServiceManager.class),
                         new DefaultInsertionCostCalculator(getter.getModal(CostCalculationStrategy.class),
                                 drtCfg.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet()),
-                        flexParams.getStopFlexibility(), scenario.getTransitSchedule())));
+                        getter.getModal(SegmentFilter.class))));
+
+        // only vehicles with an active line service (and, with stopFlexibility=segments, a line serving the request)
+        bindModal(RequestFleetFilter.class).toProvider(modalProvider(
+                getter -> new LineServiceFleetFilter(getter.getModal(LineServiceManager.class),
+                        getter.getModal(SegmentFilter.class))));
 
 
         bindModal(VrpAgentLogic.DynActionCreator.class).toProvider(modalProvider(getter -> {

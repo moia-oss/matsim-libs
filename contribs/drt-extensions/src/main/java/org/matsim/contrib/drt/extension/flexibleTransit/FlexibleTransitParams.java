@@ -22,8 +22,13 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 	public enum StopFlexibility {
 		/** Only at the mandatory stops of the line; a request joins an existing stop task there. */
 		none,
-		/** At any stop of the drt stop network; at a mandatory stop only without detour. */
-		stopNetwork
+		/**
+		 * At any stop of the line schedule; at a mandatory stop only without detour. A stop on no segment may be used anywhere
+		 * along the line.
+		 */
+		stopNetwork,
+		/** At the mandatory stops and at the on-demand stops of a segment, within that segment; other stops are refused. */
+		segments
 	}
 
 	@Parameter
@@ -33,7 +38,8 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 
 	@Parameter
 	@Comment("Where passengers may board and alight. Required. none: only at the mandatory stops of the line."
-		+ " stopNetwork: at any stop of the drt stop network, at a mandatory stop only without detour.")
+		+ " stopNetwork: at any stop of the line schedule, at a mandatory stop only without detour; stops on no segment anywhere"
+		+ " along the line. segments: only at mandatory stops and at the on-demand stops of a segment, within that segment.")
 	private StopFlexibility stopFlexibility;
 
 	@Parameter
@@ -63,9 +69,6 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 		}
 		if (config.transit().isUseTransit() && Objects.equals(lineScheduleFile, config.transit().getTransitScheduleFile())) {
 			log.warn("{}: lineScheduleFile is the transit schedule of the scenario; the pt simulation will run these lines as well", SET_NAME);
-		}
-		if (stopFlexibility == StopFlexibility.stopNetwork) {
-			log.warn("{}: stopFlexibility=stopNetwork assigns stops to links; two stops on one link are not supported yet", SET_NAME);
 		}
 	}
 

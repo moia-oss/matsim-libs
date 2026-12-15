@@ -70,6 +70,19 @@ public final class FlexRouteSpec {
 		return mandatoryStops;
 	}
 
+	/**
+	 * Position of a mandatory stop in {@link #mandatoryStops()}, or -1 if it is none of them. Compares the route stop itself, not
+	 * its facility, so that a facility served twice on the route (e.g. a figure-eight) gives the right position.
+	 */
+	public int mandatoryIndexOf(TransitRouteStop stop) {
+		for (int k = 0; k < mandatoryStops.size(); k++) {
+			if (mandatoryStops.get(k) == stop) {
+				return k;
+			}
+		}
+		return -1;
+	}
+
 	public boolean isMandatory(Id<TransitStopFacility> stopId) {
 		return mandatoryStopIds.contains(stopId);
 	}
