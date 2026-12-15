@@ -5,6 +5,7 @@ import com.google.common.base.Verify;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.drt.extension.flexibleTransit.LineService;
+import org.matsim.contrib.drt.extension.flexibleTransit.FixedStopTask;
 import org.matsim.contrib.drt.extension.flexibleTransit.LineServiceChain;
 import org.matsim.contrib.drt.optimizer.StopWaypoint;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
@@ -74,7 +75,8 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 
             if (vehicleEntry.stops.isEmpty()) {
 
-                if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)) {
+                if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)
+                        && atDepartureBoundary(vehicleEntry, 0, serviceChain)) {
 
                     var info =
                             lineServiceInsertionTimeCalculator.calculateChainFromStart(
@@ -91,7 +93,8 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 
             } else {
 
-                if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)) {
+                if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)
+                        && atDepartureBoundary(vehicleEntry, 0, serviceChain)) {
                     // check insertion before first stop
                     var info =
                             lineServiceInsertionTimeCalculator.calculateChainFromStart(
@@ -113,7 +116,8 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
                         capacity = changedCapacity.get();
                     }
 
-                    if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, i)) {
+                    if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, i)
+                        && atDepartureBoundary(vehicleEntry, i, serviceChain)) {
                         StopWaypoint previousStop =
                                 vehicleEntry.stops.get(i - 1);
 
@@ -137,6 +141,30 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 
         return candidates.stream()
                 .min(Comparator.comparingDouble(LineServiceInsertion::cost));
+    }
+
+    /**
+     * Whether a chain inserted at {@code index} (0 = before the first stop, i = after stop i - 1) lies between two departures in
+     * the plan, not inside one, and in departure order. The line service manager expects the departures of a vehicle to
+     * end in departure order; a chain inside a departure would also interleave two lines.
+     */
+    static boolean atDepartureBoundary(VehicleEntry vehicleEntry, int index, LineServiceChain chain) {
+        FixedStopTask before = null;
+        for (int i = 0; i < index; i++) {
+            if (vehicleEntry.stops.get(i).getTask() instanceof FixedStopTask fixed) {
+                before = fixed;
+            }
+        }
+        FixedStopTask after = null;
+        for (int i = index; i < vehicleEntry.stops.size() && after == null; i++) {
+            if (vehicleEntry.stops.get(i).getTask() instanceof FixedStopTask fixed) {
+                after = fixed;
+            }
+        }
+        if (after != null && after.getStop() != after.getLineService().getMandatoryStops().getFirst()) {
+            return false; // the next mandatory stop continues a departure
+        }
+        return chain.runsBetween(before == null ? null : before.getLineService(), after == null ? null : after.getLineService());
     }
 
     /**

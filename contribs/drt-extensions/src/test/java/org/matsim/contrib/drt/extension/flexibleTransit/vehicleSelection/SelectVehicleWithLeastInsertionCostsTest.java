@@ -14,6 +14,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.drt.extension.flexibleTransit.LineService;
+import org.matsim.contrib.drt.extension.flexibleTransit.FixedStopTask;
 import org.matsim.contrib.drt.extension.flexibleTransit.LineServiceChain;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.LineServiceInsertionTimeCalculator.LineServiceInsertionTimeInfo;
@@ -27,6 +28,7 @@ import org.matsim.pt.transitSchedule.TransitScheduleFactoryImpl;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
@@ -70,6 +72,44 @@ class SelectVehicleWithLeastInsertionCostsTest {
 		assertThat(SelectVehicleWithLeastInsertionCosts.emptyAfter(entry, 2)).isTrue();
 	}
 
+	/**
+	 * Counter-check, logic review finding 1: a departure at 7200 with stops a, b is planned. A chain inserted between a and b
+	 * would interleave the lines and end before the departure it interrupts (the manager's queue check fails).
+	 */
+	@Test
+	void chainOnlyBetweenDepartures_inDepartureOrder() {
+		LineService planned = service("planned", 7200, "a", "b");
+		VehicleEntry entry = entry(fixedStop(planned, 0), fixedStop(planned, 1));
+		LineServiceChain earlier = new LineServiceChain(service("earlier", 3600, "x"), List.of());
+		LineServiceChain later = new LineServiceChain(service("later", 9000, "x"), List.of());
+
+		assertThat(SelectVehicleWithLeastInsertionCosts.atDepartureBoundary(entry, 1, later)).isFalse(); // inside
+		assertThat(SelectVehicleWithLeastInsertionCosts.atDepartureBoundary(entry, 1, earlier)).isFalse();
+		assertThat(SelectVehicleWithLeastInsertionCosts.atDepartureBoundary(entry, 0, earlier)).isTrue();
+		assertThat(SelectVehicleWithLeastInsertionCosts.atDepartureBoundary(entry, 0, later)).isFalse(); // order
+		assertThat(SelectVehicleWithLeastInsertionCosts.atDepartureBoundary(entry, 2, later)).isTrue();
+		assertThat(SelectVehicleWithLeastInsertionCosts.atDepartureBoundary(entry, 2, earlier)).isFalse(); // order
+	}
+
+	@Test
+	void cheapestInsertionInsideADepartureIsNotSelected() {
+		LineService planned = service("planned", 7200, "a", "b");
+		StopWaypoint a = fixedStop(planned, 0), b = fixedStop(planned, 1);
+		VehicleEntry entry = entry(a, b);
+
+		LineServiceInsertionTimeCalculator times = mock(LineServiceInsertionTimeCalculator.class);
+		when(times.calculateChainFromStart(any(), any(), any())).thenReturn(new LineServiceInsertionTimeInfo(100, 0, 0, 0, 0));
+		when(times.calculateChainAfterStop(eq(a), any(), any())).thenReturn(new LineServiceInsertionTimeInfo(0, 0, 0, 0, 0));
+		when(times.calculateChainAfterStop(eq(b), any(), any())).thenReturn(new LineServiceInsertionTimeInfo(50, 0, 0, 0, 0));
+
+		Optional<LineServiceInsertion> selected = new SelectVehicleWithLeastInsertionCosts(times, null, loadType.fromInt(1))
+				.selectVehicle(0, Map.of(entry.vehicle.getId(), entry),
+						new LineServiceChain(service("later", 9000, "x"), List.of()));
+
+		assertThat(selected).isPresent();
+		assertThat(selected.get().insertionIndex()).isEqualTo(2);
+	}
+
 	// ---------------------------------------------------------------------------------------------------------------
 
 	private StopWaypoint stop(int outgoingOccupancy) {
@@ -89,6 +129,31 @@ class SelectVehicleWithLeastInsertionCostsTest {
 		double[] slack = new double[stops.length + 2];
 		Arrays.fill(slack, Double.POSITIVE_INFINITY);
 		return new VehicleEntry(vehicle, start, ImmutableList.copyOf(stops), slack, List.of(), 0);
+	}
+
+	private LineService service(String id, double departureTime, String... stopIds) {
+		List<TransitRouteStop> stops = new java.util.ArrayList<>();
+		for (String stopId : stopIds) {
+			TransitStopFacility facility = f.createTransitStopFacility(Id.create(id + stopId, TransitStopFacility.class), null,
+					false);
+			facility.setLinkId(Id.createLinkId(id + stopId));
+			stops.add(f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).build());
+		}
+		TransitRoute route = f.createTransitRoute(Id.create(id, TransitRoute.class), null, stops, "flex");
+		Departure departure = f.createDeparture(Id.create(id, Departure.class), departureTime);
+		route.addDeparture(departure);
+		TransitLine line = f.createTransitLine(Id.create(id, TransitLine.class));
+		line.addRoute(route);
+		return new LineService(line, route, departure);
+	}
+
+	private StopWaypoint fixedStop(LineService service, int stopIndex) {
+		FixedStopTask task = mock(FixedStopTask.class);
+		when(task.getStop()).thenReturn(service.getMandatoryStops().get(stopIndex));
+		when(task.getLineService()).thenReturn(service);
+		StopWaypoint stop = stop(0);
+		when(stop.getTask()).thenReturn(task);
+		return stop;
 	}
 
 	private LineServiceChain chain() {
