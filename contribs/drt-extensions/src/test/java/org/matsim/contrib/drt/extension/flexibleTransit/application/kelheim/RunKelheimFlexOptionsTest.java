@@ -23,7 +23,10 @@ import org.junit.jupiter.api.Test;
 import org.matsim.contrib.drt.extension.DrtWithExtensionsConfigGroup;
 import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams;
 import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams.StopFlexibility;
+import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSetImpl;
+import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.core.config.CommandLine;
+import org.matsim.core.config.Config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,12 +52,13 @@ class RunKelheimFlexOptionsTest {
 		drt.addParameterSet(new FlexibleTransitParams().setLineScheduleFile("old.xml").setStopFlexibility(StopFlexibility.stopNetwork));
 
 		RunKelheim.applyFlexOptions(RunKelheim.parseArgs(new String[]{"--line-schedule", "lines.xml",
-				"--stop-flexibility", "none", "--enforce-max-wait", "false"}), drt, true);
+				"--stop-flexibility", "none", "--enforce-max-wait", "false", "--limit-travel-time", "true"}), drt, true);
 
 		FlexibleTransitParams params = drt.getFlexibleTransitParams().orElseThrow();
 		assertThat(params.getLineScheduleFile()).isEqualTo("lines.xml");
 		assertThat(params.getStopFlexibility()).isEqualTo(StopFlexibility.none);
 		assertThat(params.isEnforceMaxWait()).isFalse();
+		assertThat(params.isLimitTravelTime()).isTrue();
 	}
 
 	@Test
@@ -71,5 +75,27 @@ class RunKelheimFlexOptionsTest {
 		DrtWithExtensionsConfigGroup drt = new DrtWithExtensionsConfigGroup();
 		drt.setTransitStopFile("stops.xml");
 		return drt;
+	}
+
+	/**
+	 * Flex and drt runs of the Kelheim comparison get the same travel time and detour limits; with
+	 * {@link FlexibleTransitParams#isLimitTravelTime()} they then bound both alike. Before, flex had 9999999 throughout.
+	 */
+	@Test
+	void flexGetsTheSameTravelTimeAndDetourLimitsAsDrt() {
+		DrtOptimizationConstraintsSetImpl flex = constraints(RunKelheim.createConfig(true, 1000, 0.3, 0.3, "EstimatedDemand", 1.0));
+		DrtOptimizationConstraintsSetImpl drt = constraints(RunKelheim.createConfig(false, 1000, 0.3, 0.3, "EstimatedDemand", 1.0));
+
+		assertThat(flex.getMaxTravelTimeAlpha()).isEqualTo(drt.getMaxTravelTimeAlpha()).isLessThan(10);
+		assertThat(flex.getMaxTravelTimeBeta()).isEqualTo(drt.getMaxTravelTimeBeta());
+		assertThat(flex.getMaxDetourAlpha()).isEqualTo(drt.getMaxDetourAlpha());
+		assertThat(flex.getMaxDetourBeta()).isEqualTo(drt.getMaxDetourBeta());
+		assertThat(flex.getMaxAbsoluteDetour()).isEqualTo(drt.getMaxAbsoluteDetour());
+		assertThat(flex.getMaxAllowedPickupDelay()).isEqualTo(drt.getMaxAllowedPickupDelay());
+	}
+
+	private static DrtOptimizationConstraintsSetImpl constraints(Config config) {
+		return (DrtOptimizationConstraintsSetImpl) DrtConfigGroup.getSingleModeDrtConfig(config)
+				.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet();
 	}
 }

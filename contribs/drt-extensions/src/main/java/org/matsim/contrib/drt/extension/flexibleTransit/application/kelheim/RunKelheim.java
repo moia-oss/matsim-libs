@@ -190,7 +190,8 @@ public class RunKelheim {
 				"prebooking-logic",
 				"line-schedule",
 				"stop-flexibility",
-				"enforce-max-wait"
+				"enforce-max-wait",
+				"limit-travel-time"
 		).build();
 	}
 
@@ -254,11 +255,12 @@ public class RunKelheim {
 		DrtOptimizationConstraintsSetImpl constraintsSet = params.addOrGetDefaultDrtOptimizationConstraintsSet();
 		//constraintsSet.setMaxWaitTime(flexTransit ? 3600 : 900);
 		constraintsSet.setMaxWaitTime(60 * 60);
-		constraintsSet.setMaxTravelTimeBeta(flexTransit ? 9999999 : 10 * 60);
-		constraintsSet.setMaxDetourBeta(flexTransit ? 9999999 : 10 * 60);
-		constraintsSet.setMaxDetourAlpha(flexTransit ? 9999999 : 1.5);
-		constraintsSet.setMaxTravelTimeAlpha(flexTransit ? 9999999 : 1.5);
-		constraintsSet.setMaxAbsoluteDetour(flexTransit ? 9999999 : 30 * 60);
+		// the same limits for flex and drt; flex applies them only with FlexibleTransitParams.limitTravelTime
+		constraintsSet.setMaxTravelTimeBeta(10 * 60);
+		constraintsSet.setMaxDetourBeta(10 * 60);
+		constraintsSet.setMaxDetourAlpha(1.5);
+		constraintsSet.setMaxTravelTimeAlpha(1.5);
+		constraintsSet.setMaxAbsoluteDetour(30 * 60);
 		constraintsSet.setMinimumAllowedDetour(10 * 60);
 		constraintsSet.setMaxWalkDistance(maxWalkDistance);
 		constraintsSet.setMaxAllowedPickupDelay(5 * 60);
@@ -382,6 +384,7 @@ public class RunKelheim {
 		cmd.getOption("line-schedule").ifPresent(params::setLineScheduleFile);
 		cmd.getOption("stop-flexibility").map(StopFlexibility::valueOf).ifPresent(params::setStopFlexibility);
 		cmd.getOption("enforce-max-wait").map(Boolean::parseBoolean).ifPresent(params::setEnforceMaxWait);
+		cmd.getOption("limit-travel-time").map(Boolean::parseBoolean).ifPresent(params::setLimitTravelTime);
 	}
 
 	/**
