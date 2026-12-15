@@ -95,7 +95,7 @@ class FlexibleTransitStopTimeCalculatorTest {
 		route.addDeparture(departure);
 		TransitLine line = f.createTransitLine(Id.create("line", TransitLine.class));
 		line.addRoute(route);
-		return new FixedStopTask(new DefaultDrtStopTask(BEGIN, BEGIN, link), stop, new LineService(line, route, departure));
+		return new FixedStopTask(BEGIN, BEGIN, link, stop, new LineService(line, route, departure));
 	}
 
 	private static DrtRequest request() {

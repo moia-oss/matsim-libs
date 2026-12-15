@@ -15,7 +15,6 @@ import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy;
-import org.matsim.contrib.drt.schedule.DefaultDrtStopTask;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
 import org.matsim.contrib.dvrp.fleet.Fleet;
 import org.matsim.core.api.experimental.events.EventsManager;
@@ -129,7 +128,7 @@ class ScheduleTimesTest {
 		line.addRoute(route);
 		LineService service = new LineService(line, route, route.getDepartures().values().iterator().next());
 		Link link = network.getLinks().get(stop.getStopFacility().getLinkId());
-		return new FixedStopTask(new DefaultDrtStopTask(begin, begin, link), stop, service);
+		return new FixedStopTask(begin, begin, link, stop, service);
 	}
 
 	private TransitRoute route(TransitRouteStop... stops) {

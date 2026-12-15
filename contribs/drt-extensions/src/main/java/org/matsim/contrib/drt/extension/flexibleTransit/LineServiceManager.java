@@ -431,15 +431,7 @@ public class LineServiceManager {
                             Math.max(serviceStartTime + ScheduleTimes.earliestDepartureOffset(stop).seconds(), minimumStopDurationEndTime) :
                             minimumStopDurationEndTime;
 
-            DrtStopTask stopTask =
-                    new FixedStopTask(
-                            taskFactory.createStopTask(
-                                    vehicle,
-                                    stopTaskBeginTime,
-                                    stopTaskEndTime,
-                                    link),
-                            stop,
-                            lineService);
+            DrtStopTask stopTask = new FixedStopTask(stopTaskBeginTime, stopTaskEndTime, link, stop, lineService);
 
             schedule.addTask(stopTask);
 
@@ -503,11 +495,9 @@ public class LineServiceManager {
                     capacityChangeTask.getChangedCapacity());
         }
 
-        DrtStopTask newStop = taskFactory.createStopTask(
-                vehicle,
-                beginTime,
-                endTime,
-                oldStop.getLink());
+        DrtStopTask newStop = oldStop instanceof FixedStopTask fixedStop ?
+                new FixedStopTask(beginTime, endTime, oldStop.getLink(), fixedStop.getStop(), fixedStop.getLineService()) :
+                taskFactory.createStopTask(vehicle, beginTime, endTime, oldStop.getLink());
 
         for (AcceptedDrtRequest request : oldStop.getPickupRequests().values()) {
             newStop.addPickupRequest(request);
@@ -515,10 +505,6 @@ public class LineServiceManager {
 
         for (AcceptedDrtRequest request : oldStop.getDropoffRequests().values()) {
             newStop.addDropoffRequest(request);
-        }
-
-        if (oldStop instanceof FixedStopTask fixedStop) {
-            return fixedStop.withTimes(newStop);
         }
 
         return newStop;

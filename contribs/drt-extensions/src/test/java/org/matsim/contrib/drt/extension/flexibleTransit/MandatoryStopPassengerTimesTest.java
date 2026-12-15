@@ -124,7 +124,7 @@ class MandatoryStopPassengerTimesTest {
 		route.addDeparture(departure);
 		TransitLine line = f.createTransitLine(Id.create("line", TransitLine.class));
 		line.addRoute(route);
-		return new FixedStopTask(new DefaultDrtStopTask(ARRIVAL, ARRIVAL, link), stop, new LineService(line, route, departure));
+		return new FixedStopTask(ARRIVAL, ARRIVAL, link, stop, new LineService(line, route, departure));
 	}
 
 	private static AcceptedDrtRequest accepted(String id, double earliestStart, double latestArrival, double pickupDuration) {

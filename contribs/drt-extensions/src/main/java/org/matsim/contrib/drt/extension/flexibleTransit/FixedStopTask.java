@@ -1,123 +1,79 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
-import org.matsim.api.core.v01.Id;
-import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
-import org.matsim.contrib.drt.schedule.DrtStopTask;
-import org.matsim.contrib.dvrp.optimizer.Request;
-import org.matsim.contrib.dvrp.schedule.DefaultStayTask;
+import org.matsim.api.core.v01.network.Link;
+import org.matsim.contrib.drt.schedule.DefaultDrtStopTask;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 
-import java.util.Map;
+/**
+ * The stop of a vehicle at a mandatory stop of a line service. Besides the passenger times of a drt stop it is bound by the
+ * schedule (see {@link ScheduleTimes}): it may begin no later than the latest arrival, end no earlier than the earliest departure
+ * (minimum stop duration, departure time if the stop awaits it) and no later than the latest departure.
+ */
+public class FixedStopTask extends DefaultDrtStopTask {
 
-public class FixedStopTask extends DefaultStayTask implements DrtStopTask {
+	private final TransitRouteStop stop;
+	private final LineService lineService;
 
-    private final DrtStopTask delegate;
-    private final TransitRouteStop stop;
-    private final LineService lineService;
+	public FixedStopTask(double beginTime, double endTime, Link link, TransitRouteStop stop, LineService lineService) {
+		super(beginTime, endTime, link);
+		this.stop = stop;
+		this.lineService = lineService;
+	}
 
-    public FixedStopTask(DrtStopTask delegate, TransitRouteStop stop, LineService lineService) {
-        super(delegate.getTaskType(), delegate.getBeginTime(), delegate.getEndTime(), delegate.getLink());
-        this.delegate = delegate;
-        this.stop = stop;
-        this.lineService = lineService;
-    }
+	/** The latest arrival per schedule; the latest arrival of alighting passengers is not taken into account. */
+	@Override
+	public double calcLatestArrivalTime() {
+		double latestScheduleArrivalTime = ScheduleTimes.latestArrivalOffset(lineService.getRoute(), stop) + getRouteDepartureTime();
+		return Math.max(getBeginTime(), latestScheduleArrivalTime);
+	}
 
-    @Override
-    public Map<Id<Request>, AcceptedDrtRequest> getDropoffRequests() {
-        return delegate.getDropoffRequests();
-    }
+	@Override
+	public double calcEarliestArrivalTime() {
+		return getBeginTime();
+	}
 
-    @Override
-    public Map<Id<Request>, AcceptedDrtRequest> getPickupRequests() {
-        return delegate.getPickupRequests();
-    }
+	/** The later of the schedule (minimum stop duration, departure time if awaited) and the boarding of prebooked passengers. */
+	@Override
+	public double calcEarliestDepartureTime() {
+		double minimumStopDurationEndTime = getBeginTime() + stop.getMinimumStopDuration();
+		double scheduleEarliest = ScheduleTimes.earliestDepartureOffset(stop).isDefined() ?
+				Math.max(getRouteDepartureTime() + ScheduleTimes.earliestDepartureOffset(stop).seconds(), minimumStopDurationEndTime) :
+				minimumStopDurationEndTime;
 
-    @Override
-    public void addDropoffRequest(AcceptedDrtRequest acceptedDrtRequest) {
-        delegate.addDropoffRequest(acceptedDrtRequest);
-    }
+		double passengerEarliest = getPickupRequests().values().stream()
+				.mapToDouble(request -> Math.max(getBeginTime(), request.getEarliestStartTime()) + request.getPickupDuration())
+				.max()
+				.orElse(Double.NEGATIVE_INFINITY);
 
-    @Override
-    public void addPickupRequest(AcceptedDrtRequest acceptedDrtRequest) {
-        delegate.addPickupRequest(acceptedDrtRequest);
-    }
+		return Math.min(Math.max(scheduleEarliest, passengerEarliest), calcLatestDepartureTime());
+	}
 
-    @Override
-    public void removePickupRequest(Id<Request> id) {
-        delegate.removePickupRequest(id);
-    }
+	/** The earlier of the schedule's latest departure and the latest start of boarding passengers, but not before the end. */
+	@Override
+	public double calcLatestDepartureTime() {
+		double latestRequestDepartureTime = getPickupRequests().values()
+				.stream()
+				.mapToDouble(request -> request.getLatestStartTime())
+				.min()
+				.orElse(Double.MAX_VALUE);
+		double latestScheduleDepartureTime = ScheduleTimes.latestDepartureOffset(stop) + getRouteDepartureTime();
+		return Math.max(getEndTime(), Math.min(latestRequestDepartureTime, latestScheduleDepartureTime));
+	}
 
-    @Override
-    public void removeDropoffRequest(Id<Request> id) {
-        delegate.removeDropoffRequest(id);
-    }
+	public TransitRouteStop getStop() {
+		return stop;
+	}
 
-    @Override
-    public double calcLatestArrivalTime() {
-        double latestRequestArrivalTime = getDropoffRequests().values().stream().mapToDouble(request ->
-                request.getLatestArrivalTime() - request.getDropoffDuration()).min().orElse(Double.MAX_VALUE);
-        double latestScheduleArrivalTime = ScheduleTimes.latestArrivalOffset(lineService.getRoute(), stop) + getRouteDepartureTime();
-		//latest arrival is always defined per schedule
-        return Math.max(getBeginTime(), latestScheduleArrivalTime);
-    }
+	public double getRouteDepartureTime() {
+		return lineService.getDeparture().getDepartureTime();
+	}
 
-    @Override
-    public double calcEarliestArrivalTime() {
-        return this.getBeginTime();
-    }
+	public LineService getLineService() {
+		return lineService;
+	}
 
-    @Override
-    public double calcEarliestDepartureTime() {
-
-        // Schedule constraint
-        double minimumStopDurationEndTime = getBeginTime() + stop.getMinimumStopDuration();
-        double scheduleEarliest = ScheduleTimes.earliestDepartureOffset(stop).isDefined() ?
-                Math.max(getRouteDepartureTime() + ScheduleTimes.earliestDepartureOffset(stop).seconds(), minimumStopDurationEndTime) :
-                minimumStopDurationEndTime;
-
-        // Passenger constraint (for prebooked pickups)
-        double passengerEarliest = getPickupRequests().values().stream()
-                .mapToDouble(request -> Math.max(getBeginTime(), request.getEarliestStartTime()) + request.getPickupDuration())
-                .max()
-                .orElse(Double.NEGATIVE_INFINITY);
-
-        double earliestDeparture = Math.max(scheduleEarliest, passengerEarliest);
-
-        return Math.min(earliestDeparture, calcLatestDepartureTime());
-    }
-
-    @Override
-    public double calcLatestDepartureTime() {
-        double latestRequestDepartureTime = getPickupRequests().values()
-                .stream()
-                .mapToDouble(AcceptedDrtRequest::getLatestStartTime)
-                .min()
-                .orElse(Double.MAX_VALUE);
-        double latestScheduleDepartureTime = ScheduleTimes.latestDepartureOffset(stop) + getRouteDepartureTime();
-        return Math.max(getEndTime(), Math.min(latestRequestDepartureTime, latestScheduleDepartureTime));
-    }
-
-    public TransitRouteStop getStop() {
-        return stop;
-    }
-
-    public double getRouteDepartureTime() {
-        return lineService.getDeparture().getDepartureTime();
-    }
-
-    public LineService getLineService() {
-        return lineService;
-    }
-
-    FixedStopTask withTimes(DrtStopTask newDelegate) {
-        return new FixedStopTask(
-                newDelegate,
-                stop,
-                lineService);
-    }
-
-    @Override
-    public String toString() {
-        return stop.getStopFacility().getName() + " - " + delegate.toString();
-    }
+	@Override
+	public String toString() {
+		return stop.getStopFacility().getName() + " - " + super.toString();
+	}
 }
