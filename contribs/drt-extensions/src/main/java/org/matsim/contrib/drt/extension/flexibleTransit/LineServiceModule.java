@@ -22,6 +22,7 @@ import org.matsim.contrib.dvrp.run.DvrpModes;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.controler.OutputDirectoryHierarchy;
 import org.matsim.core.modal.ModalProviders;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.pt.transitSchedule.api.TransitSchedule;
@@ -101,6 +102,11 @@ public class LineServiceModule extends AbstractDvrpModeModule {
         }));
 
         bindModal(DrtStopNetwork.class).toProvider(new FlexibleTransitStopNetworkProvider(getConfig(), drtCfg)).asEagerSingleton();
+
+        bindModal(FlexibleTransitOutputWriter.class).toProvider(modalProvider(getter -> new FlexibleTransitOutputWriter(getMode(),
+                getter.getModal(TransitSchedule.class), getter.get(OutputDirectoryHierarchy.class)))).asEagerSingleton();
+        addEventHandlerBinding().to(modalKey(FlexibleTransitOutputWriter.class));
+        addControlerListenerBinding().to(modalKey(FlexibleTransitOutputWriter.class));
 
         LineServiceCancellationCounter cancellations = new LineServiceCancellationCounter(getMode());
         addEventHandlerBinding().toInstance(cancellations);

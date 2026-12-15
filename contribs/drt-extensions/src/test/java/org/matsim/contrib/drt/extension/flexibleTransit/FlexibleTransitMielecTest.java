@@ -133,10 +133,29 @@ class FlexibleTransitMielecTest {
 				.filter(e -> e.getLegMode().equals(TransportMode.drt)).map(e -> e.getPersonId().toString()))
 				.containsExactlyInAnyOrder("fromOnDemandStop", "fromMandatoryStop");
 
+		// outputs: one row per mandatory stop visit, with the schedule times and the passengers; one scheduled chain
+		List<String> fixedStops = readLines(utils.getOutputDirectory() + "drt_fixed_stops.csv");
+		assertThat(fixedStops.getFirst()).isEqualTo(FlexibleTransitOutputWriter.FIXED_STOPS_HEADER);
+		assertThat(fixedStops.subList(1, fixedStops.size())).hasSize(3)
+				.extracting(row -> row.split(";")[6] + ":" + row.split(";")[13] + "/" + row.split(";")[14])
+				.containsExactly("S1:0/0", "S2:1/0", "S3:0/2");
+		assertThat(fixedStops.get(3).split(";")[10]).isEqualTo(String.format(java.util.Locale.ROOT, "%.1f",
+				LINE_DEPARTURE + OFFSET_S3));
+		assertThat(readLines(utils.getOutputDirectory() + "drt_line_services.csv")).hasSize(2)
+				.last().satisfies(row -> assertThat(row).contains(";scheduled;line;r;"));
+
 		// the line schedule is read once and bound for the mode, not per iteration
 		Key<TransitSchedule> lineSchedule = Key.get(TransitSchedule.class, DvrpModes.mode(drtCfg.getMode()));
 		assertThat(controller.getInjector().getInstance(lineSchedule))
 				.isSameAs(controller.getInjector().getInstance(lineSchedule));
+	}
+
+	private static List<String> readLines(String file) {
+		try {
+			return java.nio.file.Files.readAllLines(Path.of(file));
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
 	}
 
 	/** S1 (link 149) - on-demand O1 (279) - S2 (211) - S3 (193), westwards through Mielec. */
