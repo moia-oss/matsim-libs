@@ -66,6 +66,18 @@ class LineServiceInsertionTimeCalculatorTest {
 		assertThat(LineServiceInsertionTimeCalculator.getServiceDuration(service("d", 3600))).isEqualTo(600);
 	}
 
+	/** No arrival offset at the first stop, as usual in transit schedules: its departure offset is used. */
+	@Test
+	void serviceDurationWithoutArrivalOffsetAtTheFirstStop() {
+		TransitRoute usual = f.createTransitRoute(Id.create("u", TransitRoute.class), null,
+				List.of(f.createTransitRouteStopBuilder(facility("s1", "0_1")).departureOffset(300).build(),
+						f.createTransitRouteStopBuilder(facility("s2", "1_2")).arrivalOffset(900).build()), "flex");
+		Departure departure = f.createDeparture(Id.create("d", Departure.class), 3600);
+		LineService service = new LineService(f.createTransitLine(Id.create("line", TransitLine.class)), usual, departure);
+
+		assertThat(LineServiceInsertionTimeCalculator.getServiceDuration(service)).isEqualTo(600);
+	}
+
 	/** Back-to-back chain as in Kelheim: the next departure starts when the round ends; formerly infeasible. */
 	@Test
 	void chainWithFirstStopOffset_isFeasible() {

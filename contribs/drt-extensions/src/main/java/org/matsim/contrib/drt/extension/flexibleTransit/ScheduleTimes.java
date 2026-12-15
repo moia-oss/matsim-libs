@@ -33,7 +33,9 @@ import org.matsim.pt.transitSchedule.api.TransitRouteStop;
  * <li>earliest departure: the departure offset if the stop awaits its departure time, else none;</li>
  * <li>latest departure: the latest departure offset if set, else the departure offset.</li>
  * </ul>
- * The earliest arrival has no field: it follows from the drive from the previous stop.
+ * The earliest arrival has no field: it follows from the drive from the previous stop. A missing arrival or departure offset
+ * falls back to the other one, as transit schedules usually omit the arrival at the first stop and the departure at the last;
+ * {@link FlexRouteSpec#of} rejects mandatory stops with neither.
  */
 public final class ScheduleTimes {
 
@@ -47,16 +49,26 @@ public final class ScheduleTimes {
 		if (isLastStop(route, stop) && stop.getLatestDepartureOffset().isDefined()) {
 			return stop.getLatestDepartureOffset().seconds();
 		}
-		return stop.getArrivalOffset().seconds();
+		return arrivalOffset(stop);
 	}
 
 	public static OptionalTime earliestDepartureOffset(TransitRouteStop stop) {
-		return stop.isAwaitDepartureTime() ? stop.getDepartureOffset() : OptionalTime.undefined();
+		return stop.isAwaitDepartureTime() ? OptionalTime.defined(departureOffset(stop)) : OptionalTime.undefined();
 	}
 
 	public static double latestDepartureOffset(TransitRouteStop stop) {
 		OptionalTime latest = stop.getLatestDepartureOffset();
-		return latest.isDefined() ? latest.seconds() : stop.getDepartureOffset().seconds();
+		return latest.isDefined() ? latest.seconds() : departureOffset(stop);
+	}
+
+	/** The arrival offset, or the departure offset if the stop has no arrival offset. */
+	public static double arrivalOffset(TransitRouteStop stop) {
+		return stop.getArrivalOffset().or(stop.getDepartureOffset()).seconds();
+	}
+
+	/** The departure offset, or the arrival offset if the stop has no departure offset. */
+	public static double departureOffset(TransitRouteStop stop) {
+		return stop.getDepartureOffset().or(stop.getArrivalOffset()).seconds();
 	}
 
 	/** The first mandatory stop; a flexible route starts with one (checked by the line service manager). */

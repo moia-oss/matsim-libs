@@ -138,6 +138,20 @@ class ScheduleTimesTest {
 		assertThat(ScheduleTimes.latestArrivalOffset(route, first)).isEqualTo(120);
 	}
 
+	/** Missing offsets as usual in transit schedules: the arrival falls back to the departure and vice versa. */
+	@Test
+	void missingArrivalOrDepartureOffsetFallsBackToTheOther() {
+		TransitRouteStop first = f.createTransitRouteStopBuilder(s1).departureOffset(60).awaitDepartureTime(true).build();
+		TransitRouteStop last = f.createTransitRouteStopBuilder(s2).arrivalOffset(900).build();
+		TransitRoute route = route(first, last);
+
+		assertThat(ScheduleTimes.arrivalOffset(first)).isEqualTo(60);
+		assertThat(ScheduleTimes.departureOffset(last)).isEqualTo(900);
+		assertThat(ScheduleTimes.earliestDepartureOffset(first).seconds()).isEqualTo(60);
+		assertThat(ScheduleTimes.latestArrivalOffset(route, last)).isEqualTo(900);
+		assertThat(ScheduleTimes.latestDepartureOffset(last)).isEqualTo(900);
+	}
+
 	/** On-demand stops after the last mandatory stop (open segment) do not change which stop is the last one. */
 	@Test
 	void lastMandatoryStopBeforeTheOpenSegmentIsTheLastStop() {

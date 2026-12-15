@@ -176,8 +176,8 @@ public class LineServiceInsertionTimeCalculator {
 	/** Scheduled time from the first to the last mandatory stop, or the travel time of the network route if it has one. */
 	static double getServiceDuration(LineService service) {
 		double firstToLast =
-				service.getMandatoryStops().getLast().getArrivalOffset().seconds()
-						- service.getMandatoryStops().getFirst().getArrivalOffset().seconds();
+				ScheduleTimes.arrivalOffset(service.getMandatoryStops().getLast())
+						- ScheduleTimes.arrivalOffset(service.getMandatoryStops().getFirst());
 
 		NetworkRoute route = service.getRoute().getRoute();
 		return route == null ? firstToLast : route.getTravelTime().orElse(firstToLast);

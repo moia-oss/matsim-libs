@@ -102,12 +102,81 @@ class FlexRouteSpecTest {
 		assertThat(flexSchedule.spec(r1).segments().getLast().allows(o1.getId())).isTrue();
 	}
 
+	@Test
+	void mandatoryStopWithoutOffsetsIsRejected() {
+		TransitRoute route = route("r1", mandatory(m0), f.createTransitRouteStopBuilder(m1).build());
+
+		assertThatThrownBy(() -> FlexRouteSpec.of(route)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("m1").hasMessageContaining("neither an arrival nor a departure offset");
+	}
+
+	/** As usual in transit schedules: no arrival offset at the first stop, no departure offset at the last one. */
+	@Test
+	void usualTransitOffsetsAreAccepted() {
+		TransitRoute route = route("r1", f.createTransitRouteStopBuilder(m0).departureOffset(0).build(),
+				f.createTransitRouteStopBuilder(m1).arrivalOffset(900).build());
+
+		assertThat(FlexRouteSpec.of(route).mandatoryStops()).hasSize(2);
+	}
+
+	@Test
+	void chainToAMissingDepartureIsRejected() {
+		TransitRoute r1 = route("r1", mandatory(m0), mandatory(m1));
+		chain(r1, "d", "nowhere");
+
+		assertThatThrownBy(() -> FlexSchedule.of(schedule(r1))).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("nowhere").hasMessageContaining("not a departure of route r1");
+	}
+
+	/** A vehicle runs one departure after the other; a departure cannot continue as two. */
+	@Test
+	void departureWithTwoChainedDeparturesIsRejected() {
+		TransitRoute r1 = route("r1", mandatory(m0), mandatory(m1));
+		r1.addDeparture(f.createDeparture(Id.create("d2", Departure.class), 7200));
+		r1.addDeparture(f.createDeparture(Id.create("d3", Departure.class), 10800));
+		chain(r1, "d", "d2", "d3");
+
+		assertThatThrownBy(() -> FlexSchedule.of(schedule(r1))).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("Departure d").hasMessageContaining("2 chained departures");
+	}
+
+	/** Otherwise the departure would be served twice, once in each chain. */
+	@Test
+	void departureChainedFromTwoDeparturesIsRejected() {
+		TransitRoute r1 = route("r1", mandatory(m0), mandatory(m1));
+		r1.addDeparture(f.createDeparture(Id.create("d2", Departure.class), 7200));
+		r1.addDeparture(f.createDeparture(Id.create("d3", Departure.class), 10800));
+		chain(r1, "d", "d3");
+		chain(r1, "d2", "d3");
+
+		assertThatThrownBy(() -> FlexSchedule.of(schedule(r1))).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("d3").hasMessageContaining("chained from more than one departure");
+	}
+
+	/** Also rules out cycles, which built endless chains. */
+	@Test
+	void chainedDepartureMustDepartLater() {
+		TransitRoute r1 = route("r1", mandatory(m0), mandatory(m1));
+		r1.addDeparture(f.createDeparture(Id.create("d2", Departure.class), 7200));
+		chain(r1, "d", "d2");
+		chain(r1, "d2", "d");
+
+		assertThatThrownBy(() -> FlexSchedule.of(schedule(r1))).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("does not depart after");
+	}
+
 	// ---------------------------------------------------------------------------------------------------------------
 
 	private TransitStopFacility facility(String id) {
 		TransitStopFacility facility = f.createTransitStopFacility(Id.create(id, TransitStopFacility.class), null, false);
 		facility.setLinkId(Id.create(id, Link.class));
 		return facility;
+	}
+
+	private void chain(TransitRoute route, String from, String... to) {
+		route.getDepartures().get(Id.create(from, Departure.class)).setChainedDepartures(java.util.Arrays.stream(to)
+				.map(id -> f.createChainedDeparture(Id.create("line", TransitLine.class), route.getId(), Id.create(id, Departure.class)))
+				.toList());
 	}
 
 	private TransitRouteStop mandatory(TransitStopFacility facility) {

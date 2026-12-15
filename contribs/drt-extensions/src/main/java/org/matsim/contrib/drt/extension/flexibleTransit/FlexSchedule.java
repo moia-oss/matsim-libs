@@ -46,8 +46,9 @@ final class FlexSchedule {
 	}
 
 	/**
-	 * @throws IllegalArgumentException if a route does not start with a mandatory stop, or a chained departure runs another route
-	 *                                  (the line service follows chains on the same route only)
+	 * @throws IllegalArgumentException if a route does not start with a mandatory stop, or a chain is not a simple sequence of
+	 *                                  later departures of the same route: chained to another route, to a missing departure, to
+	 *                                  more than one departure, from more than one departure, or to a departure that is not later
 	 */
 	public static FlexSchedule of(TransitSchedule schedule) {
 		Map<TransitRoute, FlexRouteSpec> specs = new IdentityHashMap<>();
@@ -59,12 +60,30 @@ final class FlexSchedule {
 				route.getStops().forEach(stop -> usedStops.add(stop.getStopFacility().getId()));
 
 				int withoutChain = 0;
+				Set<Id<Departure>> chainedTo = new HashSet<>();
 				for (Departure departure : route.getDepartures().values()) {
+					if (departure.getChainedDepartures().size() > 1) {
+						throw new IllegalArgumentException("Departure " + departure.getId() + " of route " + route.getId() + " has "
+							+ departure.getChainedDepartures().size() + " chained departures; a vehicle runs one departure after the other");
+					}
 					for (ChainedDeparture chained : departure.getChainedDepartures()) {
 						if (!chained.getChainedRouteId().equals(route.getId()) || !chained.getChainedTransitLineId().equals(line.getId())) {
 							throw new IllegalArgumentException("Departure " + departure.getId() + " of route " + route.getId() + " (line "
 								+ line.getId() + ") is chained to route " + chained.getChainedRouteId() + " (line "
 								+ chained.getChainedTransitLineId() + "); flexible lines chain departures of the same route only");
+						}
+						Departure following = route.getDepartures().get(chained.getChainedDepartureId());
+						if (following == null) {
+							throw new IllegalArgumentException("Departure " + departure.getId() + " is chained to "
+								+ chained.getChainedDepartureId() + ", which is not a departure of route " + route.getId());
+						}
+						if (following.getDepartureTime() <= departure.getDepartureTime()) {
+							throw new IllegalArgumentException("Departure " + following.getId() + " of route " + route.getId()
+								+ " does not depart after " + departure.getId() + ", which it is chained to");
+						}
+						if (!chainedTo.add(following.getId())) {
+							throw new IllegalArgumentException("Departure " + following.getId() + " of route " + route.getId()
+								+ " is chained from more than one departure; it would be served twice");
 						}
 					}
 					if (departure.getChainedDepartures().isEmpty()) {

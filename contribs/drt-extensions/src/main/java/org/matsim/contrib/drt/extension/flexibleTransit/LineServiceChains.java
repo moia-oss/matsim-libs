@@ -20,7 +20,6 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import org.matsim.api.core.v01.Id;
-import org.matsim.contrib.drt.extension.flexibleTransit.LineServiceChain;
 import org.matsim.pt.transitSchedule.api.*;
 
 import java.util.*;

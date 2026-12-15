@@ -53,7 +53,8 @@ public final class FlexRouteSpec {
 	}
 
 	/**
-	 * @throws IllegalArgumentException if the route does not start with a mandatory stop
+	 * @throws IllegalArgumentException if the route does not start with a mandatory stop, or a mandatory stop has neither an
+	 *                                  arrival nor a departure offset
 	 */
 	public static FlexRouteSpec of(TransitRoute route) {
 		List<TransitRouteStop> mandatory = new ArrayList<>();
@@ -66,6 +67,10 @@ public final class FlexRouteSpec {
 				}
 				onDemandByMandatory.getLast().add(stop.getStopFacility().getId());
 			} else {
+				if (stop.getArrivalOffset().isUndefined() && stop.getDepartureOffset().isUndefined()) {
+					throw new IllegalArgumentException("Mandatory stop " + stop.getStopFacility().getId() + " of route " + route.getId()
+						+ " has neither an arrival nor a departure offset");
+				}
 				mandatory.add(stop);
 				onDemandByMandatory.add(new LinkedHashSet<>());
 			}
