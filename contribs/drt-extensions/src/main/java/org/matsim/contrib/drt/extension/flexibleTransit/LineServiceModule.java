@@ -1,6 +1,7 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import com.google.common.collect.ImmutableMap;
+import com.google.inject.Singleton;
 import org.locationtech.jts.geom.prep.PreparedGeometry;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
@@ -13,7 +14,6 @@ import org.matsim.contrib.drt.routing.DrtStopFacilityImpl;
 import org.matsim.contrib.drt.routing.DrtStopNetwork;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
-import org.matsim.contrib.drt.stops.PrebookingStopTimeCalculator;
 import org.matsim.contrib.drt.stops.StopTimeCalculator;
 import org.matsim.contrib.dvrp.load.DvrpLoadType;
 import org.matsim.contrib.dvrp.run.AbstractDvrpModeModule;
@@ -94,12 +94,9 @@ public class LineServiceModule extends AbstractDvrpModeModule {
         addEventHandlerBinding().toInstance(cancellations);
         addControlerListenerBinding().toInstance(cancellations);
 
-        if (drtCfg.getPrebookingParams().isPresent()) {
-            bindModal(StopTimeCalculator.class).toProvider(modalProvider(getter -> {
-                PassengerStopDurationProvider provider = getter.getModal(PassengerStopDurationProvider.class);
-                return new PrebookingStopTimeCalculator(provider);
-            }));
-        }
+        // as for drt (incl. minimum stop duration), but mandatory stops without passengers follow the schedule
+        bindModal(StopTimeCalculator.class).toProvider(modalProvider(getter -> FlexibleTransitStopTimeCalculator.of(drtCfg,
+                getter.getModal(PassengerStopDurationProvider.class)))).in(Singleton.class);
     }
 
     //TODO this is just a copy of the standard DrtStopNetworkProvider
