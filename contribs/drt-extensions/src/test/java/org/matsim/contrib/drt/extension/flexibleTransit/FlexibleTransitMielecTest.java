@@ -1,0 +1,192 @@
+package org.matsim.contrib.drt.extension.flexibleTransit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URL;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.TransportMode;
+import org.matsim.api.core.v01.events.Event;
+import org.matsim.api.core.v01.events.PersonArrivalEvent;
+import org.matsim.api.core.v01.events.PersonStuckEvent;
+import org.matsim.api.core.v01.network.Link;
+import org.matsim.api.core.v01.population.Activity;
+import org.matsim.api.core.v01.population.Person;
+import org.matsim.api.core.v01.population.Plan;
+import org.matsim.api.core.v01.population.PopulationFactory;
+import org.matsim.contrib.drt.extension.DrtWithExtensionsConfigGroup;
+import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams.StopFlexibility;
+import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSetImpl;
+import org.matsim.contrib.drt.prebooking.PrebookingParams;
+import org.matsim.contrib.drt.prebooking.logic.ProbabilityBasedPrebookingLogic;
+import org.matsim.contrib.drt.run.DrtConfigGroup;
+import org.matsim.contrib.drt.run.DrtControlerCreator;
+import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
+import org.matsim.contrib.dvrp.load.IntegerLoadType;
+import org.matsim.contrib.dvrp.passenger.PassengerRequestRejectedEvent;
+import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
+import org.matsim.contrib.dvrp.run.DvrpModes;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.controler.AbstractModule;
+import org.matsim.core.controler.Controler;
+import org.matsim.core.controler.OutputDirectoryHierarchy;
+import org.matsim.core.events.handler.BasicEventHandler;
+import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.utils.io.IOUtils;
+import org.matsim.examples.ExamplesUtils;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitRouteStop;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
+import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
+import org.matsim.pt.transitSchedule.api.TransitScheduleWriter;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+import org.matsim.testcases.MatsimTestUtils;
+import org.matsim.vis.otfvis.OTFVisConfigGroup;
+
+import com.google.inject.Key;
+
+/**
+ * Flexible transit on the Mielec example: one line with three mandatory stops and an on-demand stop in the segment between the
+ * first two, run by the vehicles of the Mielec drt fleet; two prebooked passengers, one from the on-demand stop and one from the
+ * second mandatory stop, both to the last one. Checks that the line service is scheduled, serves its mandatory stops in order
+ * and no later than their latest departure, and that both passengers arrive. A short end-to-end check of the wiring, not of the
+ * dispatching quality.
+ */
+class FlexibleTransitMielecTest {
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	private static final double LINE_DEPARTURE = 8 * 3600;
+	private static final double OFFSET_S2 = 900;
+	private static final double OFFSET_S3 = 1500;
+
+	@Test
+	void passengersAreServedByTheLineService(@TempDir Path inputDir) {
+		Id.resetCaches();
+		URL configUrl = IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("mielec"), "mielec_stop_based_drt_config.xml");
+		Config config = ConfigUtils.loadConfig(configUrl, new MultiModeDrtConfigGroup(DrtWithExtensionsConfigGroup::new),
+				new DvrpConfigGroup(), new OTFVisConfigGroup());
+		config.controller().setOutputDirectory(utils.getOutputDirectory());
+		config.controller().setOverwriteFileSetting(OutputDirectoryHierarchy.OverwriteFileSetting.deleteDirectoryIfExists);
+		config.controller().setLastIteration(0);
+		config.controller().setWriteEventsInterval(0);
+		config.controller().setDumpDataAtEnd(false);
+		config.plans().setInputFile(null);
+
+		DrtWithExtensionsConfigGroup drtCfg = (DrtWithExtensionsConfigGroup)DrtConfigGroup.getSingleModeDrtConfig(config);
+		drtCfg.addParameterSet(new PrebookingParams());
+		DrtOptimizationConstraintsSetImpl constraints = drtCfg.addOrGetDrtOptimizationConstraintsParams()
+				.addOrGetDefaultDrtOptimizationConstraintsSet();
+		constraints.setMaxWaitTime(1200);
+		// no travel time limit from the direct ride: the line has detours by design
+		constraints.setMaxTravelTimeAlpha(1000);
+		constraints.setMaxTravelTimeBeta(100_000);
+
+		Scenario scenario = DrtControlerCreator.createScenarioWithDrtRouteFactory(config);
+		ScenarioUtils.loadScenario(scenario);
+		String scheduleFile = inputDir.resolve("line-schedule.xml").toString();
+		new TransitScheduleWriter(createLineSchedule(scenario)).writeFile(scheduleFile);
+		drtCfg.setTransitStopFile(scheduleFile);
+		drtCfg.addParameterSet(new FlexibleTransitParams().setLineScheduleFile(scheduleFile)
+				.setStopFlexibility(StopFlexibility.segments));
+		addPerson(scenario, "fromOnDemandStop", "279", "193", LINE_DEPARTURE + 120);
+		addPerson(scenario, "fromMandatoryStop", "211", "193", LINE_DEPARTURE + 600);
+
+		Controler controller = DrtControlerCreator.createControler(config, scenario, false);
+		ProbabilityBasedPrebookingLogic.install(controller, drtCfg, 1, 1800);
+		FlexibleTransit.install(controller, drtCfg, new IntegerLoadType("passengers").fromInt(1));
+
+		List<Event> events = new ArrayList<>();
+		controller.addOverridingModule(new AbstractModule() {
+			@Override
+			public void install() {
+				addEventHandlerBinding().toInstance((BasicEventHandler)events::add);
+			}
+		});
+		controller.run();
+
+		assertThat(events).filteredOn(PassengerRequestRejectedEvent.class::isInstance).isEmpty();
+		assertThat(events).filteredOn(PersonStuckEvent.class::isInstance).isEmpty();
+		assertThat(events).filteredOn(LineServiceScheduledEvent.class::isInstance).singleElement()
+				.satisfies(e -> assertThat(((LineServiceScheduledEvent)e).getMode()).isEqualTo(drtCfg.getMode()));
+
+		List<FixedStopArrivalEvent> arrivals = events.stream().filter(FixedStopArrivalEvent.class::isInstance)
+				.map(FixedStopArrivalEvent.class::cast).toList();
+		assertThat(arrivals).extracting(e -> e.getAttributes().get(FixedStopArrivalEvent.ATTRIBUTE_STOP))
+				.containsExactly("S1", "S2", "S3");
+		assertThat(arrivals.get(0).getTime()).isLessThanOrEqualTo(LINE_DEPARTURE);
+		assertThat(arrivals.get(1).getTime()).isLessThanOrEqualTo(LINE_DEPARTURE + OFFSET_S2);
+		assertThat(arrivals.get(2).getTime()).isLessThanOrEqualTo(LINE_DEPARTURE + OFFSET_S3);
+
+		assertThat(events.stream().filter(PersonArrivalEvent.class::isInstance).map(PersonArrivalEvent.class::cast)
+				.filter(e -> e.getLegMode().equals(TransportMode.drt)).map(e -> e.getPersonId().toString()))
+				.containsExactlyInAnyOrder("fromOnDemandStop", "fromMandatoryStop");
+
+		// the line schedule is read once and bound for the mode, not per iteration
+		Key<TransitSchedule> lineSchedule = Key.get(TransitSchedule.class, DvrpModes.mode(drtCfg.getMode()));
+		assertThat(controller.getInjector().getInstance(lineSchedule))
+				.isSameAs(controller.getInjector().getInstance(lineSchedule));
+	}
+
+	/** S1 (link 149) - on-demand O1 (279) - S2 (211) - S3 (193), westwards through Mielec. */
+	private static TransitSchedule createLineSchedule(Scenario scenario) {
+		TransitSchedule schedule = scenario.getTransitSchedule();
+		TransitScheduleFactory f = schedule.getFactory();
+		TransitStopFacility s1 = stop(scenario, "S1", "149");
+		TransitStopFacility o1 = stop(scenario, "O1", "279");
+		TransitStopFacility s2 = stop(scenario, "S2", "211");
+		TransitStopFacility s3 = stop(scenario, "S3", "193");
+
+		List<TransitRouteStop> stops = List.of(
+				f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0).build(),
+				f.createTransitRouteStopBuilder(o1).onDemand(true).build(),
+				f.createTransitRouteStopBuilder(s2).arrivalOffset(OFFSET_S2).departureOffset(OFFSET_S2).build(),
+				f.createTransitRouteStopBuilder(s3).arrivalOffset(OFFSET_S3).departureOffset(OFFSET_S3).build());
+		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, stops, "flex");
+		route.addDeparture(f.createDeparture(Id.create("d1", Departure.class), LINE_DEPARTURE));
+		TransitLine line = f.createTransitLine(Id.create("line", TransitLine.class));
+		line.addRoute(route);
+		schedule.addTransitLine(line);
+		return schedule;
+	}
+
+	private static TransitStopFacility stop(Scenario scenario, String id, String linkId) {
+		Link link = scenario.getNetwork().getLinks().get(Id.createLinkId(linkId));
+		TransitStopFacility facility = scenario.getTransitSchedule().getFactory()
+				.createTransitStopFacility(Id.create(id, TransitStopFacility.class), link.getToNode().getCoord(), false);
+		facility.setLinkId(link.getId());
+		scenario.getTransitSchedule().addStopFacility(facility);
+		return facility;
+	}
+
+	private static void addPerson(Scenario scenario, String id, String fromLink, String toLink, double departureTime) {
+		PopulationFactory f = scenario.getPopulation().getFactory();
+		Person person = f.createPerson(Id.createPersonId(id));
+		Plan plan = f.createPlan();
+		Activity origin = activityAt(scenario, f, "dummy", fromLink);
+		origin.setEndTime(departureTime);
+		plan.addActivity(origin);
+		plan.addLeg(f.createLeg(TransportMode.drt));
+		plan.addActivity(activityAt(scenario, f, "dummy", toLink));
+		person.addPlan(plan);
+		scenario.getPopulation().addPerson(person);
+	}
+
+	private static Activity activityAt(Scenario scenario, PopulationFactory f, String type, String linkId) {
+		Link link = scenario.getNetwork().getLinks().get(Id.createLinkId(linkId));
+		Activity activity = f.createActivityFromCoord(type, link.getToNode().getCoord());
+		activity.setLinkId(link.getId());
+		return activity;
+	}
+}
