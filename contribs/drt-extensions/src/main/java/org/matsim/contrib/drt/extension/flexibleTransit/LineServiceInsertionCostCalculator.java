@@ -31,7 +31,7 @@ import java.util.Queue;
  * Insertion costs of a flexible transit mode: infeasible for vehicles without an active line service (no mixed operation with
  * ordinary drt) and for insertions the {@link SegmentFilter} refuses; otherwise the costs of the delegate.
  */
-public class LineServiceInsertionCostCalculator implements InsertionCostCalculator {
+class LineServiceInsertionCostCalculator implements InsertionCostCalculator {
 
 	private final LineServiceManager lineServiceManager;
 	private final InsertionCostCalculator delegate;

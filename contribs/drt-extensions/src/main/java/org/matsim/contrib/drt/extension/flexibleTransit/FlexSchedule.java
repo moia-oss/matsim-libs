@@ -35,7 +35,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** The {@link FlexRouteSpec} of every route of a line schedule, built and validated once when the schedule is read. */
-public final class FlexSchedule {
+final class FlexSchedule {
 
 	private static final Logger log = LogManager.getLogger(FlexSchedule.class);
 

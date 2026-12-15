@@ -56,7 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-public class LineServiceModule extends AbstractDvrpModeModule {
+class LineServiceModule extends AbstractDvrpModeModule {
 	private final DrtConfigGroup drtCfg;
 	private final FlexibleTransitParams flexParams;
 

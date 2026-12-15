@@ -61,7 +61,7 @@ import org.matsim.core.router.util.TravelTime;
 import org.matsim.pt.transitSchedule.api.TransitSchedule;
 
 
-public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
+class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 
 	private final DrtConfigGroup drtCfg;
 	private final FlexibleTransitParams flexParams;
@@ -158,8 +158,8 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 						abandonVoter, loadType);
 			}
 
-			return new FixedStopActivityCreator(delegate, getter.get(EventsManager.class),
-					getter.get(MobsimTimer.class), getMode(), getter.getModal(LineServiceManager.class));
+			return new FixedStopActivityCreator(delegate, getter.get(EventsManager.class), getMode(),
+					getter.getModal(LineServiceManager.class));
 
 		}));
 

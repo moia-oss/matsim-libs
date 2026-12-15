@@ -32,7 +32,7 @@ import java.util.Optional;
 /**
  * @author nkuehnel / MOIA
  */
-public class FixedStopWaypoint implements StopWaypoint {
+class FixedStopWaypoint implements StopWaypoint {
 
 	private final FixedStopTask task;
 	private final double earliestArrivalTime;

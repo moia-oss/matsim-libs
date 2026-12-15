@@ -20,19 +20,18 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import com.google.common.base.Verify;
-import org.matsim.api.core.v01.Id;
-import org.matsim.api.core.v01.IdMap;
-import org.matsim.api.core.v01.network.Link;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.OptionalInt;
 
+/**
+ * One departure of a flexible line: the line, its route and departure from the transit schedule, and the {@link FlexRouteSpec}
+ * that says which stops of the route are mandatory. While the vehicle drives the service, it tracks the last mandatory stop
+ * reached, so that stops are served in route order.
+ */
 public class LineService {
 
 	private final TransitLine line;
@@ -40,9 +39,6 @@ public class LineService {
 	private final Departure departure;
 	private final FlexRouteSpec spec;
 
-	private final Map<Id<Link>, TransitRouteStop> routeStopsByLink = new IdMap<>(Link.class);
-
-	private TransitRouteStop lastCheckpoint;
 	private int lastCheckpointIdx = -1;
 
 	public LineService(TransitLine line, TransitRoute route, Departure departure) {
@@ -54,18 +50,6 @@ public class LineService {
 		this.route = route;
 		this.departure = departure;
 		this.spec = spec;
-
-		for (TransitRouteStop stop : spec.mandatoryStops()) {
-			routeStopsByLink.put(stop.getStopFacility().getLinkId(), stop);
-		}
-	}
-
-	public Id<Link> getStartLink() {
-		return route.getRoute().getStartLinkId();
-	}
-
-	public Id<Link> getEndLink() {
-		return route.getRoute().getEndLinkId();
 	}
 
 	public TransitLine getLine() {
@@ -89,29 +73,14 @@ public class LineService {
 		return spec.mandatoryStops();
 	}
 
-	public Optional<TransitRouteStop> getRouteStop(Link link) {
-		return Optional.ofNullable(routeStopsByLink.get(link.getId()));
-	}
-
 	/**
+	 * Marks the next mandatory stop as reached. The stop must be the next one in route order.
 	 *
-	 * @param stop
-	 * @return true if the given stop was the last stop of the transit route
+	 * @return true if the stop was the last mandatory stop of the route
 	 */
-	public boolean advance(TransitRouteStop stop) {
+	boolean advance(TransitRouteStop stop) {
 		lastCheckpointIdx++;
 		Verify.verify(getMandatoryStops().get(lastCheckpointIdx).equals(stop));
-		if(getMandatoryStops().size() - 1 == lastCheckpointIdx) {
-			return true;
-		}
-		return false;
-	}
-
-	public Optional<TransitRouteStop> getLastCheckpoint() {
-		return lastCheckpointIdx < 0 ? Optional.empty() : Optional.of(getMandatoryStops().get(lastCheckpointIdx));
-	}
-
-	public OptionalInt getLastCheckpointIdx() {
-		return lastCheckpointIdx < 0 ? OptionalInt.empty() : OptionalInt.of(lastCheckpointIdx);
+		return lastCheckpointIdx == getMandatoryStops().size() - 1;
 	}
 }

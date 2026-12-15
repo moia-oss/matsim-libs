@@ -25,7 +25,7 @@ import org.matsim.contrib.dvrp.optimizer.Request;
 import org.matsim.core.mobsim.framework.events.MobsimBeforeSimStepEvent;
 
 /** A drt optimizer that also schedules the line services ({@link LineServiceManager}) in every simulation step. */
-public class LineServiceDrtOptimizer implements DrtOptimizer {
+class LineServiceDrtOptimizer implements DrtOptimizer {
 
 	private final DrtOptimizer optimizer;
 	private final LineServiceManager lineServiceManager;

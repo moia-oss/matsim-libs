@@ -52,7 +52,7 @@ import com.google.common.base.Verify;
  * keeps, per vehicle, the queue of its line services in departure order. A service leaves the queue when the vehicle arrives at
  * its last mandatory stop ({@link #arrival}).
  */
-public class LineServiceManager {
+class LineServiceManager {
 
 	private static final Logger log = LogManager.getLogger(LineServiceManager.class);
 

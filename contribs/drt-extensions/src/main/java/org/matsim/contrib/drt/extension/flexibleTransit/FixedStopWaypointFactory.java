@@ -25,7 +25,7 @@ import org.matsim.contrib.drt.schedule.DrtStopTask;
 import org.matsim.contrib.dvrp.load.DvrpLoad;
 import org.matsim.contrib.dvrp.load.DvrpLoadType;
 
-public class FixedStopWaypointFactory implements StopWaypointFactory {
+class FixedStopWaypointFactory implements StopWaypointFactory {
 
 	private final StopWaypointFactory delegate;
 	private final DvrpLoadType loadType;

@@ -29,7 +29,7 @@ import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
 import org.matsim.contrib.drt.passenger.DrtRequest;
 import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
 
-public class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
+class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 
 	private final PassengerStopDurationProvider stopDurationProvider;
 	private final boolean enforceMaxWait;
