@@ -10,19 +10,24 @@ import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
+import org.matsim.contrib.drt.optimizer.StopWaypoint;
+import org.matsim.contrib.drt.optimizer.StopWaypointFactoryImpl;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.drt.optimizer.Waypoint;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator.DetourTimeInfo;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator.DropoffDetourInfo;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator.PickupDetourInfo;
+import org.matsim.contrib.drt.optimizer.insertion.InsertionCostCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionGenerator.Insertion;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionGenerator.InsertionPoint;
 import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
 import org.matsim.contrib.drt.passenger.DrtRequest;
 import org.matsim.contrib.drt.schedule.DefaultDrtStopTask;
 import org.matsim.contrib.drt.schedule.DrtStayTask;
+import org.matsim.contrib.drt.schedule.DrtStopTask;
 import org.matsim.contrib.drt.stops.StaticPassengerStopDurationProvider;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
+import org.matsim.contrib.dvrp.load.IntegerLoadType;
 import org.matsim.contrib.dvrp.optimizer.Request;
 import org.matsim.pt.transitSchedule.TransitScheduleFactoryImpl;
 import org.matsim.pt.transitSchedule.api.Departure;
@@ -35,12 +40,12 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import com.google.common.collect.ImmutableList;
 
 /**
- * Characterises passenger times at mandatory stops (F3, F8, 15.12.2026); the tests document today's behaviour.
+ * Characterises passenger times at mandatory stops (F3, F8, 15.12.2026).
  * <ul>
  * <li>F3: with {@code awaitDeparture=false} the vehicle may leave a mandatory stop before its departure time, but waits for a
  * passenger who has booked; with {@code awaitDeparture=true} it waits for the departure time.</li>
- * <li>F8: the latest arrival of an alighting passenger does not bound the latest arrival at a mandatory stop, and the cost
- * of an insertion does not check the latest arrival of the new request.</li>
+ * <li>F8: with {@link FlexibleTransitParams#isLimitTravelTime()}, the latest arrival of a passenger bounds mandatory stops as
+ * on-demand stops, and new requests; without it (default), the insertion ignores it everywhere.</li>
  * </ul>
  */
 class MandatoryStopPassengerTimesTest {
@@ -51,7 +56,7 @@ class MandatoryStopPassengerTimesTest {
 	private static final double ARRIVAL = DEPARTURE + 300;
 
 	private final TransitScheduleFactory f = new TransitScheduleFactoryImpl();
-	private final Link link = mock(Link.class);
+	private static final Link link = mock(Link.class);
 
 	// F3 ------------------------------------------------------------------------------------------------------------
 
@@ -79,32 +84,63 @@ class MandatoryStopPassengerTimesTest {
 	// F8 ------------------------------------------------------------------------------------------------------------
 
 	@Test
-	void latestArrivalOfAnAlightingPassengerIsIgnoredAtAMandatoryStop() {
-		FixedStopTask stop = fixedStop(false);
+	void latestArrivalOfAnAlightingPassengerBoundsAMandatoryStopAsAnOnDemandStop() {
 		double passengerLatestArrival = DEPARTURE + ARRIVAL_OFFSET - 200; // before the schedule's latest arrival
+		FixedStopTask stop = fixedStop(false);
 		stop.addDropoffRequest(accepted("tight", 0, passengerLatestArrival, 0));
-
-		assertThat(stop.calcLatestArrivalTime()).isEqualTo(DEPARTURE + ARRIVAL_OFFSET).isGreaterThan(passengerLatestArrival);
-
-		// an on-demand stop (plain drt stop task) respects it
 		DefaultDrtStopTask onDemand = new DefaultDrtStopTask(ARRIVAL, ARRIVAL, link);
 		onDemand.addDropoffRequest(accepted("tight", 0, passengerLatestArrival, 0));
-		assertThat(onDemand.calcLatestArrivalTime()).isEqualTo(passengerLatestArrival);
+
+		assertThat(stop.calcLatestArrivalTime()).isEqualTo(passengerLatestArrival)
+				.isEqualTo(onDemand.calcLatestArrivalTime());
 	}
 
 	@Test
-	void costOfAnInsertionDoesNotCheckTheLatestArrivalOfTheNewRequest() {
+	void scheduleBoundsAMandatoryStopIfThePassengerMayArriveLater() {
+		FixedStopTask stop = fixedStop(false);
+		stop.addDropoffRequest(accepted("loose", 0, Double.POSITIVE_INFINITY, 0));
+
+		assertThat(stop.calcLatestArrivalTime()).isEqualTo(DEPARTURE + ARRIVAL_OFFSET);
+	}
+
+	@Test
+	void insertionWithTheDropoffAfterTheLatestArrivalOfTheNewRequestIsInfeasible() {
+		DetourTimeInfo detour = new DetourTimeInfo(new PickupDetourInfo(1100, 1100, 0),
+				new DropoffDetourInfo(1900, 1900, 0));
+
+		assertThat(cost(true, detour)).isEqualTo(InsertionCostCalculator.INFEASIBLE_SOLUTION_COST); // 400 s too late
+		assertThat(cost(false, detour)).isFinite(); // no maximum travel time
+	}
+
+	@Test
+	void withoutTravelTimeLimitTheWaypointsIgnoreTheLatestArrivalOfThePassengers() {
+		double passengerLatestArrival = DEPARTURE + ARRIVAL_OFFSET - 200;
+		FixedStopTask mandatory = fixedStop(false);
+		mandatory.addDropoffRequest(accepted("tight", 0, passengerLatestArrival, 0));
+		DefaultDrtStopTask onDemand = new DefaultDrtStopTask(ARRIVAL, ARRIVAL, link);
+		onDemand.addDropoffRequest(accepted("tight", 0, passengerLatestArrival, 0));
+
+		assertThat(waypoints(true, mandatory).getLatestArrivalTime()).isEqualTo(passengerLatestArrival);
+		assertThat(waypoints(true, onDemand).getLatestArrivalTime()).isEqualTo(passengerLatestArrival);
+		assertThat(waypoints(false, mandatory).getLatestArrivalTime()).isEqualTo(DEPARTURE + ARRIVAL_OFFSET);
+		assertThat(waypoints(false, onDemand).getLatestArrivalTime()).isEqualTo(Double.POSITIVE_INFINITY);
+		assertThat(waypoints(false, onDemand).getLatestDepartureTime()).isEqualTo(onDemand.calcLatestDepartureTime());
+	}
+
+	private static StopWaypoint waypoints(boolean limitTravelTime, DrtStopTask task) {
+		IntegerLoadType loadType = new IntegerLoadType("passengers");
+		return new FixedStopWaypointFactory(new StopWaypointFactoryImpl(loadType, false), loadType, limitTravelTime)
+				.createStopWaypoint(task, loadType.fromInt(0));
+	}
+
+	private static double cost(boolean limitTravelTime, DetourTimeInfo detour) {
+		double latestArrival = 1500;
 		DrtRequest request = mock(DrtRequest.class);
 		when(request.getEarliestStartTime()).thenReturn(1000.0);
 		when(request.getLatestStartTime()).thenReturn(2000.0);
-		when(request.getLatestArrivalTime()).thenReturn(1500.0);
-		DetourTimeInfo detour = new DetourTimeInfo(new PickupDetourInfo(1100, 1100, 0),
-				new DropoffDetourInfo(1900, 1900, 0)); // dropoff 400 s after the latest arrival
-
-		double cost = new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), true)
+		when(request.getLatestArrivalTime()).thenReturn(latestArrival);
+		return new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), true, limitTravelTime)
 				.calcCost(request, emptyInsertion(), detour);
-
-		assertThat(cost).isFinite();
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
@@ -138,7 +174,7 @@ class MandatoryStopPassengerTimesTest {
 		return accepted;
 	}
 
-	private Insertion emptyInsertion() {
+	private static Insertion emptyInsertion() {
 		Waypoint.Start start = new Waypoint.Start(new DrtStayTask(0, 1000, link), link, 0, null);
 		VehicleEntry entry = new VehicleEntry(mock(DvrpVehicle.class), start, ImmutableList.of(), new double[2], List.of(), 0);
 		InsertionPoint pickup = new InsertionPoint(0, start, mock(Waypoint.class), mock(Waypoint.class));

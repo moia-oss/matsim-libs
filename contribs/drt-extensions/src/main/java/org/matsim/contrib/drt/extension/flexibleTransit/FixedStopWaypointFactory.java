@@ -10,18 +10,26 @@ public class FixedStopWaypointFactory implements StopWaypointFactory {
 
     private final StopWaypointFactory delegate;
     private final DvrpLoadType loadType;
+    private final boolean limitTravelTime;
 
-    public FixedStopWaypointFactory(StopWaypointFactory delegate, DvrpLoadType loadType) {
+    /**
+     * @param limitTravelTime if false, the latest arrival of the passengers is ignored at every stop (see
+     *                        {@link FlexibleTransitParams#isLimitTravelTime()}); mandatory stops keep their schedule
+     */
+    public FixedStopWaypointFactory(StopWaypointFactory delegate, DvrpLoadType loadType, boolean limitTravelTime) {
         this.delegate = delegate;
         this.loadType = loadType;
+        this.limitTravelTime = limitTravelTime;
     }
 
 
     @Override
     public StopWaypoint createStopWaypoint(DrtStopTask drtStopTask, DvrpLoad outgoingOccupancy) {
         if (drtStopTask instanceof FixedStopTask fixedStopTask) {
-            return new FixedStopWaypoint(fixedStopTask, outgoingOccupancy, loadType, drtStopTask.getBeginTime());
+            double latestArrival = limitTravelTime ? fixedStopTask.calcLatestArrivalTime() : fixedStopTask.calcLatestScheduleArrivalTime();
+            return new FixedStopWaypoint(fixedStopTask, outgoingOccupancy, loadType, drtStopTask.getBeginTime(), latestArrival);
         }
-        return delegate.createStopWaypoint(drtStopTask, outgoingOccupancy);
+        StopWaypoint waypoint = delegate.createStopWaypoint(drtStopTask, outgoingOccupancy);
+        return limitTravelTime ? waypoint : new UnlimitedArrivalStopWaypoint(waypoint);
     }
 }

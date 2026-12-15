@@ -20,11 +20,19 @@ public class FixedStopTask extends DefaultDrtStopTask {
 		this.lineService = lineService;
 	}
 
-	/** The latest arrival per schedule; the latest arrival of alighting passengers is not taken into account. */
+	/** The earlier of the latest arrival per schedule and the latest arrival of the alighting passengers, as at any drt stop. */
 	@Override
 	public double calcLatestArrivalTime() {
-		double latestScheduleArrivalTime = ScheduleTimes.latestArrivalOffset(lineService.getRoute(), stop) + getRouteDepartureTime();
-		return Math.max(getBeginTime(), latestScheduleArrivalTime);
+		return Math.max(getBeginTime(), Math.min(latestScheduleArrivalTime(), super.calcLatestArrivalTime()));
+	}
+
+	/** The latest arrival per schedule only, used if passengers have no maximum travel time. */
+	public double calcLatestScheduleArrivalTime() {
+		return Math.max(getBeginTime(), latestScheduleArrivalTime());
+	}
+
+	private double latestScheduleArrivalTime() {
+		return ScheduleTimes.latestArrivalOffset(lineService.getRoute(), stop) + getRouteDepartureTime();
 	}
 
 	@Override

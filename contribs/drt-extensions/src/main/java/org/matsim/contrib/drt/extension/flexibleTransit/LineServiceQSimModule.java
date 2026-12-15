@@ -141,7 +141,8 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
         }));
 
         bindModal(CostCalculationStrategy.class).toProvider(modalProvider(
-                getter -> new LineServiceCostCalculationStrategy(getter.getModal(PassengerStopDurationProvider.class), flexParams.isEnforceMaxWait())));
+                getter -> new LineServiceCostCalculationStrategy(getter.getModal(PassengerStopDurationProvider.class), flexParams.isEnforceMaxWait(),
+                        flexParams.isLimitTravelTime())));
 
 
 

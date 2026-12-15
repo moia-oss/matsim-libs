@@ -29,7 +29,8 @@ class FlexibleTransitParamsTest {
 				.setLineScheduleFile("lines.xml")
 				.setStopFlexibility(StopFlexibility.none)
 				.setLineServiceLeadTime(600)
-				.setEnforceMaxWait(false));
+				.setEnforceMaxWait(false)
+				.setLimitTravelTime(true));
 		String file = dir.resolve("config.xml").toString();
 		ConfigUtils.writeConfig(config, file);
 
@@ -40,6 +41,7 @@ class FlexibleTransitParamsTest {
 		assertThat(params.getStopFlexibility()).isEqualTo(StopFlexibility.none);
 		assertThat(params.getLineServiceLeadTime()).isEqualTo(600);
 		assertThat(params.isEnforceMaxWait()).isFalse();
+		assertThat(params.isLimitTravelTime()).isTrue();
 	}
 
 	@Test
@@ -47,6 +49,7 @@ class FlexibleTransitParamsTest {
 		FlexibleTransitParams params = new FlexibleTransitParams();
 		assertThat(params.getLineServiceLeadTime()).isEqualTo(FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME);
 		assertThat(params.isEnforceMaxWait()).isTrue();
+		assertThat(params.isLimitTravelTime()).isFalse();
 	}
 
 	@Test

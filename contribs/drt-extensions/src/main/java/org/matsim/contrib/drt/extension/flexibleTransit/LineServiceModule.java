@@ -98,7 +98,8 @@ public class LineServiceModule extends AbstractDvrpModeModule {
         bindModal(StopWaypointFactory.class).toProvider(modalProvider(getter ->
         {
             StopWaypointFactoryImpl stopWaypointFactory = new StopWaypointFactoryImpl(getter.getModal(DvrpLoadType.class), scheduleWaitBeforeDrive);
-            return new FixedStopWaypointFactory(stopWaypointFactory, getter.getModal(DvrpLoadType.class));
+            return new FixedStopWaypointFactory(stopWaypointFactory, getter.getModal(DvrpLoadType.class),
+                    flexParams.isLimitTravelTime());
         }));
 
         bindModal(DrtStopNetwork.class).toProvider(new FlexibleTransitStopNetworkProvider(getConfig(), drtCfg)).asEagerSingleton();

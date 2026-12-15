@@ -58,6 +58,13 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 		+ " Transitional: to be replaced by the drt optimization constraints.")
 	private boolean enforceMaxWait = true;
 
+	@Parameter
+	@Comment("If true, the maximum travel time of the drt optimization constraints (maxTravelTimeAlpha, maxTravelTimeBeta) bounds"
+		+ " the insertion as in drt, at mandatory and on-demand stops alike and for new requests. If false (default), the insertion"
+		+ " ignores it: the limit refers to the direct car route, while a line takes detours by design; the schedule bounds the"
+		+ " ride instead. The drt route keeps it as its travel time estimate either way.")
+	private boolean limitTravelTime = false;
+
 	public FlexibleTransitParams() {
 		super(SET_NAME);
 	}
@@ -112,6 +119,15 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 
 	public FlexibleTransitParams setEnforceMaxWait(boolean enforceMaxWait) {
 		this.enforceMaxWait = enforceMaxWait;
+		return this;
+	}
+
+	public boolean isLimitTravelTime() {
+		return limitTravelTime;
+	}
+
+	public FlexibleTransitParams setLimitTravelTime(boolean limitTravelTime) {
+		this.limitTravelTime = limitTravelTime;
 		return this;
 	}
 }

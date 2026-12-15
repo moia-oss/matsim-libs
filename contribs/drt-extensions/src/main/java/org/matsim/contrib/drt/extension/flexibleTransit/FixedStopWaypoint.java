@@ -30,14 +30,14 @@ public class FixedStopWaypoint implements StopWaypoint {
     private final double departureSlackBase;
 
     public FixedStopWaypoint(FixedStopTask task, DvrpLoad outgoingOccupancy, DvrpLoadType loadType,
-                             double earliestArrivalTime) {
+                             double earliestArrivalTime, double latestArrivalTime) {
         this.task = task;
         this.outgoingOccupancy = outgoingOccupancy;
         this.emptyLoad = loadType.getEmptyLoad();
         this.scheduleWaitBeforeDrive = false;
         this.changedCapacity = null;
         this.earliestArrivalTime = earliestArrivalTime;
-        this.latestArrivalTime = task.calcLatestArrivalTime();
+        this.latestArrivalTime = latestArrivalTime;
         this.earliestDepartureTime = task.calcEarliestDepartureTime();
         this.latestDepartureTime = task.calcLatestDepartureTime();
 

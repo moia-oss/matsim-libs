@@ -14,10 +14,13 @@ public class LineServiceCostCalculationStrategy implements CostCalculationStrate
 
     private final PassengerStopDurationProvider stopDurationProvider;
     private final boolean enforceMaxWait;
+    private final boolean limitTravelTime;
 
-    public LineServiceCostCalculationStrategy(PassengerStopDurationProvider stopDurationProvider, boolean enforceMaxWait) {
+    public LineServiceCostCalculationStrategy(PassengerStopDurationProvider stopDurationProvider, boolean enforceMaxWait,
+                                              boolean limitTravelTime) {
         this.stopDurationProvider = stopDurationProvider;
         this.enforceMaxWait = enforceMaxWait;
+        this.limitTravelTime = limitTravelTime;
     }
 
     @Override
@@ -33,6 +36,11 @@ public class LineServiceCostCalculationStrategy implements CostCalculationStrate
 
         if (detourTimeInfo.pickupDetourInfo.requestPickupTime > request.getLatestStartTime() && enforceMaxWait) {
             //no extra time is lost => do not check if the current slack time is long enough (can be even negative)
+            return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
+        }
+
+        // as in drt, see FlexibleTransitParams#isLimitTravelTime()
+        if (limitTravelTime && detourTimeInfo.dropoffDetourInfo.requestDropoffTime > request.getLatestArrivalTime()) {
             return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
         }
 
