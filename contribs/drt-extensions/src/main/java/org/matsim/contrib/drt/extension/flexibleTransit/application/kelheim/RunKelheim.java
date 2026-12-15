@@ -7,7 +7,6 @@ import org.matsim.contrib.drt.extension.DrtWithExtensionsConfigGroup;
 import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransit;
 import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams;
 import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams.StopFlexibility;
-import org.matsim.contrib.drt.extension.flexibleTransit.MoiaDvrpLoadType;
 import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsParams;
 import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSetImpl;
 import org.matsim.contrib.drt.optimizer.insertion.extensive.ExtensiveInsertionSearchParams;
@@ -389,7 +388,7 @@ public class RunKelheim {
         controller.addOverridingModule(new AbstractDvrpModeModule(drtConfigGroup.getMode()) {
             @Override
             public void install() {
-                bindModal(DvrpLoadType.class).toInstance(new MoiaDvrpLoadType());
+                bindModal(DvrpLoadType.class).toInstance(new PassengersAndWavLoadType());
             }
         });
 
@@ -400,7 +399,7 @@ public class RunKelheim {
                 case NONE -> { }
             }
 
-            IntegersLoad minimumRequiredCapacityForLineService = new MoiaDvrpLoadType().getLoad(1, 0);
+            IntegersLoad minimumRequiredCapacityForLineService = new PassengersAndWavLoadType().getLoad(1, 0);
             FlexibleTransit.install(controller, drtConfigGroup, minimumRequiredCapacityForLineService);
         }
     }

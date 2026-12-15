@@ -22,7 +22,6 @@ public class FixedStopWaypoint implements StopWaypoint {
     private final double latestDepartureTime;// relating to passenger max wait time (for pickup requests)
     private final DvrpLoad outgoingOccupancy;
     private final DvrpLoad emptyLoad;
-    private final double compressionSlack;
     private final boolean scheduleWaitBeforeDrive;
 
     @Nullable
@@ -31,11 +30,10 @@ public class FixedStopWaypoint implements StopWaypoint {
     private final double departureSlackBase;
 
     public FixedStopWaypoint(FixedStopTask task, DvrpLoad outgoingOccupancy, DvrpLoadType loadType,
-                             double earliestArrivalTime, double compressionSlack) {
+                             double earliestArrivalTime) {
         this.task = task;
         this.outgoingOccupancy = outgoingOccupancy;
         this.emptyLoad = loadType.getEmptyLoad();
-        this.compressionSlack = compressionSlack;
         this.scheduleWaitBeforeDrive = false;
         this.changedCapacity = null;
         this.earliestArrivalTime = earliestArrivalTime;
@@ -87,12 +85,6 @@ public class FixedStopWaypoint implements StopWaypoint {
     public boolean scheduleWaitBeforeDrive() {
         return scheduleWaitBeforeDrive;
     }
-
-    //@Override
-    //public double getDurationCompressionSlack() {
-    //    return compressionSlack;
-    //}
-
 
     @Override
     public Link getLink() {

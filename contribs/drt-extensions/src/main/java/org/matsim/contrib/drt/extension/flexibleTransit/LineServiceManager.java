@@ -212,9 +212,6 @@ public class LineServiceManager {
             currentTime = lastStopTask.getEndTime();
         }
 
-        // EIN finaler Return Drive
-        // EIN finaler StayTask
-
         /*
          * ================================================================
          * Drive from last LineService to the next existing stop

@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import com.google.inject.Key;
+import org.matsim.contrib.drt.extension.flexibleTransit.application.kelheim.PassengersAndWavLoadType;
 import org.matsim.contrib.dvrp.run.DvrpModes;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -260,7 +261,7 @@ class FlexTransitSmokeTest {
 		fleet.addVehicleSpecification(ImmutableDvrpVehicleSpecification.newBuilder()
 				.id(Id.create("v1", DvrpVehicle.class))
 				.startLinkId(Id.createLinkId("0_1"))
-				.capacity(new MoiaDvrpLoadType().getLoad(10, 0))
+				.capacity(new PassengersAndWavLoadType().getLoad(10, 0))
 				.serviceBeginTime(0)
 				.serviceEndTime(30 * 3600)
 				.build());

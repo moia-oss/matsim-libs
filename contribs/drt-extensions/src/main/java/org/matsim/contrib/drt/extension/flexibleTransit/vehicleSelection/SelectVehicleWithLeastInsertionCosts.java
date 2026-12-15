@@ -41,7 +41,7 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 
         candidates.add(new LineServiceInsertion(
                 vehicleEntry,
-                //TODO: discuss whether we want to include waiting time (Stay before start of LineService) as costs
+                // cost: additional drive time; waiting before the start of the line service is not counted
                 info.getAdditionalTime(),
                 i));
     }

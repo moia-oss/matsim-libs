@@ -96,9 +96,8 @@ public class LineServiceModule extends AbstractDvrpModeModule {
         boolean scheduleWaitBeforeDrive = drtCfg.getPrebookingParams().map(PrebookingParams::isScheduleWaitBeforeDrive).orElse(false);
         bindModal(StopWaypointFactory.class).toProvider(modalProvider(getter ->
         {
-            StopTimeCalculator stopTimeCalculator = getter.getModal(StopTimeCalculator.class);
             StopWaypointFactoryImpl stopWaypointFactory = new StopWaypointFactoryImpl(getter.getModal(DvrpLoadType.class), scheduleWaitBeforeDrive);
-            return new FixedStopWaypointFactory(stopWaypointFactory, getter.getModal(DvrpLoadType.class), stopTimeCalculator);
+            return new FixedStopWaypointFactory(stopWaypointFactory, getter.getModal(DvrpLoadType.class));
         }));
 
         bindModal(DrtStopNetwork.class).toProvider(new FlexibleTransitStopNetworkProvider(getConfig(), drtCfg)).asEagerSingleton();
@@ -112,12 +111,10 @@ public class LineServiceModule extends AbstractDvrpModeModule {
                 getter.getModal(PassengerStopDurationProvider.class)))).in(Singleton.class);
     }
 
-    //TODO this is just a copy of the standard DrtStopNetworkProvider
-    // which combines stop networks from the service area file and transit stops file
-    // in case operationalSCheme == serviceAreaBased.
-    // This is to make sure that agents can choose the line stops.
-    // Ideally, one would delegate to the standard provider and then read in the additional stops for line operation
-    // (from a separate FlexibleTransitConfigGroup!?!)
+    /**
+     * The drt stop network as in {@code DrtStopNetworkProvider}, except that with {@code serviceAreaBased} the stops of the line
+     * schedule are added, so that agents can choose the line stops.
+     */
     private static class FlexibleTransitStopNetworkProvider extends ModalProviders.AbstractProvider<DvrpMode, DrtStopNetwork> {
 
         private final DrtConfigGroup drtCfg;

@@ -1,4 +1,4 @@
-package org.matsim.contrib.drt.extension.flexibleTransit;
+package org.matsim.contrib.drt.extension.flexibleTransit.application.kelheim;
 
 import org.matsim.contrib.dvrp.load.DvrpLoad;
 import org.matsim.contrib.dvrp.load.DvrpLoadType;
@@ -8,13 +8,14 @@ import org.matsim.contrib.dvrp.load.IntegersLoadType;
 import java.util.List;
 import java.util.Map;
 
-public final class MoiaDvrpLoadType implements DvrpLoadType {
+/** Load of the Kelheim vehicles: passengers and passengers in wheelchairs. */
+public final class PassengersAndWavLoadType implements DvrpLoadType {
 
 	public static final int PASSENGERS_INDEX = 0;
 	public static final int PASSENGERS_WAV_INDEX = 1;
 	private final IntegersLoadType delegate;
 
-	public MoiaDvrpLoadType() {
+	public PassengersAndWavLoadType() {
 		delegate = new IntegersLoadType("passengers", "passengers_wav");
 	}
 

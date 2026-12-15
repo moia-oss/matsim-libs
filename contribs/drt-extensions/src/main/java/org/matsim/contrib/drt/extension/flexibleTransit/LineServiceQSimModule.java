@@ -67,8 +67,6 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
             LeastCostPathCalculator router = new SpeedyALTFactory().createPathCalculator(network,
                     new TimeAsTravelDisutility(travelTime), travelTime);
 
-            //TODO: bind it? (then we will have to reconstrut travelTime+network+router again)
-            // or will we only use this implementation, anyway?
             FlexibleTransitVehicleSelectionStrategy insertionStrategy =
                     new SelectVehicleWithLeastInsertionCosts(new LineServiceInsertionTimeCalculator(router, travelTime, network),
                             network,
@@ -93,7 +91,6 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
         addModalComponent(DrtOptimizer.class, modalProvider(
                 getter -> {
                     return new LineServiceDrtOptimizer(
-                          //  new ShiftDrtOptimizer(
                             new DefaultDrtOptimizer(
                                     getter.getModal(QsimScopeForkJoinPool.class),
                                     drtCfg,
@@ -106,9 +103,6 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
                                     getter.getModal(EmptyVehicleRelocator.class),
                                     getter.getModal(UnplannedRequestInserter.class),
                                     getter.getModal(DrtRequestInsertionRetryQueue.class)),
-                                  //  getter.getModal(DrtShiftDispatcher.class),
-                           //         getter.getModal(ScheduleTimingUpdater.class)
-                          //  ),
                             getter.getModal(LineServiceManager.class));
                 }));
 

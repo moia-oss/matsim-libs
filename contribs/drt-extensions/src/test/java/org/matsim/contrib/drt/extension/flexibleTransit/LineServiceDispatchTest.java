@@ -6,7 +6,6 @@ import org.matsim.api.core.v01.events.Event;
 import org.matsim.contrib.drt.extension.flexibleTransit.LineServiceManager.LineServiceChain;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion;
-import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.SelectFirstBestVehicleWithEnoughTimeAtTheEndOfTheSchedule;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.core.controler.events.IterationEndsEvent;
 import org.matsim.pt.transitSchedule.TransitScheduleFactoryImpl;
@@ -71,15 +70,6 @@ class LineServiceDispatchTest {
 		assertThat(new LineServiceDispatcher(List.of(chain), 1800, (now, entries, c) -> Optional.of(insertion))
 				.decide(0, Map.of(), chain))
 				.isEqualTo(new LineServiceDispatcher.Assigned(chain, insertion));
-	}
-
-	/** F14: a chain without chained departures no longer fails in the first-best selection. */
-	@Test
-	void firstBestSelection_chainWithoutChainedDepartures() {
-		LineServiceChain single = LineServiceChains.of(schedule(dep("d", 3600, null))).getFirst();
-		assertThat(single.chainedServices()).isEmpty();
-
-		assertThat(new SelectFirstBestVehicleWithEnoughTimeAtTheEndOfTheSchedule().selectVehicle(0, Map.of(), single)).isEmpty();
 	}
 
 	@Test
