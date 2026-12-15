@@ -191,7 +191,9 @@ class MandatoryStopPassengerTimesTest {
 				new Coord(0, 0), false);
 		endFacility.setLinkId(Id.createLinkId("e"));
 		TransitRouteStop end = f.createTransitRouteStopBuilder(endFacility).arrivalOffset(1200).departureOffset(1200).build();
-		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(stop, end), "flex");
+		// the stop lies between the first and the last mandatory stop, which have their own latest arrival (see ScheduleTimes)
+		TransitRouteStop start = f.createTransitRouteStopBuilder(endFacility).arrivalOffset(0).departureOffset(0).build();
+		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(start, stop, end), "flex");
 		Departure departure = f.createDeparture(Id.create("d", Departure.class), DEPARTURE);
 		route.addDeparture(departure);
 		TransitLine line = f.createTransitLine(Id.create("line", TransitLine.class));

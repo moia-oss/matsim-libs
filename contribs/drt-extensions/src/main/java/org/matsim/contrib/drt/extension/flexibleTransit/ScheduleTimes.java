@@ -27,8 +27,9 @@ import org.matsim.pt.transitSchedule.api.TransitRouteStop;
  * How a flexible line service reads the time fields of a mandatory route stop, as offsets from the departure of the
  * service:
  * <ul>
- * <li>latest arrival: the arrival offset; at the last mandatory stop the latest departure offset if set (it is the latest arrival
- * there), else the arrival offset;</li>
+ * <li>latest arrival: the arrival offset; at the first mandatory stop the latest departure (no passenger of the service arrives
+ * there, and the service may start until its latest departure); at the last mandatory stop the latest departure offset if set
+ * (it is the latest arrival there), else the arrival offset;</li>
  * <li>earliest departure: the departure offset if the stop awaits its departure time, else none;</li>
  * <li>latest departure: the latest departure offset if set, else the departure offset.</li>
  * </ul>
@@ -40,6 +41,9 @@ public final class ScheduleTimes {
 	}
 
 	public static double latestArrivalOffset(TransitRoute route, TransitRouteStop stop) {
+		if (isFirstStop(route, stop)) {
+			return latestDepartureOffset(stop);
+		}
 		if (isLastStop(route, stop) && stop.getLatestDepartureOffset().isDefined()) {
 			return stop.getLatestDepartureOffset().seconds();
 		}
@@ -53,6 +57,16 @@ public final class ScheduleTimes {
 	public static double latestDepartureOffset(TransitRouteStop stop) {
 		OptionalTime latest = stop.getLatestDepartureOffset();
 		return latest.isDefined() ? latest.seconds() : stop.getDepartureOffset().seconds();
+	}
+
+	/** The first mandatory stop; a flexible route starts with one (checked by the line service manager). */
+	private static boolean isFirstStop(TransitRoute route, TransitRouteStop stop) {
+		for (TransitRouteStop routeStop : route.getStops()) {
+			if (!routeStop.isOnDemand()) {
+				return routeStop == stop;
+			}
+		}
+		return false;
 	}
 
 	/** The last mandatory stop; on-demand stops after it belong to the open segment. */
