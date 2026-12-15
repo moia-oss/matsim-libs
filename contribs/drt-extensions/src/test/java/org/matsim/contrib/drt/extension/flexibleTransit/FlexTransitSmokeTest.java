@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
+import com.google.inject.Key;
+import org.matsim.contrib.dvrp.run.DvrpModes;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Coord;
@@ -142,6 +144,12 @@ class FlexTransitSmokeTest {
 		});
 
 		controller.run();
+
+		// the line schedule is read once and bound for the mode, not per iteration
+		Key<TransitSchedule> lineSchedule = Key.get(TransitSchedule.class, DvrpModes.mode(drtConfig.getMode()));
+		assertThat(controller.getInjector().getInstance(lineSchedule))
+				.isSameAs(controller.getInjector().getInstance(lineSchedule))
+				.satisfies(s -> assertThat(s.getTransitLines()).hasSize(1));
 
 		assertThat(events).filteredOn(PassengerRequestRejectedEvent.class::isInstance).isEmpty();
 		assertThat(events).filteredOn(PersonStuckEvent.class::isInstance).isEmpty();

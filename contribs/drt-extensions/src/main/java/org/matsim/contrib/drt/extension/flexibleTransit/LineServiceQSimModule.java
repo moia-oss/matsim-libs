@@ -1,6 +1,5 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
-import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.LineServiceInsertionTimeCalculator;
@@ -32,16 +31,12 @@ import org.matsim.contrib.dvrp.schedule.ScheduleInquiry;
 import org.matsim.contrib.dvrp.schedule.ScheduleTimingUpdater;
 import org.matsim.contrib.dvrp.vrpagent.VrpAgentLogic;
 import org.matsim.core.api.experimental.events.EventsManager;
-import org.matsim.core.config.ConfigGroup;
-import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.mobsim.framework.MobsimTimer;
 import org.matsim.core.router.speedy.SpeedyALTFactory;
 import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.TravelTime;
-import org.matsim.core.scenario.ScenarioUtils;
-import org.matsim.pt.transitSchedule.api.TransitScheduleReader;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
 
-import java.net.URL;
 
 public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 
@@ -64,10 +59,6 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
     @Override
     protected void configureQSim() {
 
-        URL url = ConfigGroup.getInputFileURL(getConfig().getContext(), flexParams.getLineScheduleFile());
-        Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
-        new TransitScheduleReader(scenario).readURL(url);
-
         bindModal(LineServiceManager.class).toProvider(modalProvider(getter -> {
 
             TravelTime travelTime = getter.getModal(TravelTime.class);
@@ -83,7 +74,7 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
                             network,
                             this.requiredCapacity);
 
-            return new LineServiceManager(scenario.getTransitSchedule(),
+            return new LineServiceManager(getter.getModal(TransitSchedule.class),
                     insertionStrategy,
                     getter.getModal(Network.class),
                     getter.getModal(TravelTime.class),
@@ -122,7 +113,7 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
                 }));
 
         bindModal(SegmentFilter.class).toProvider(modalProvider(
-                getter -> new SegmentFilter(flexParams.getStopFlexibility(), scenario.getTransitSchedule())))
+                getter -> new SegmentFilter(flexParams.getStopFlexibility(), getter.getModal(TransitSchedule.class))))
                 .asEagerSingleton();
 
         bindModal(InsertionCostCalculator.class).toProvider(modalProvider(

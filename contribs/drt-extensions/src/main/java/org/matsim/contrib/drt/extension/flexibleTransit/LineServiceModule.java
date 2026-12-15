@@ -24,6 +24,7 @@ import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.modal.ModalProviders;
 import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
 import org.matsim.pt.transitSchedule.api.TransitScheduleReader;
 import org.matsim.utils.gis.shp2matsim.ShpGeometryUtils;
 
@@ -43,7 +44,7 @@ public class LineServiceModule extends AbstractDvrpModeModule {
     }
 
     private static DrtStopNetwork createDrtStopNetworkFromServiceAreaAndAddLineStops(Config config, DrtConfigGroup drtCfg,
-                                                                                     FlexibleTransitParams flexParams, Network drtNetwork) {
+                                                                                     TransitSchedule lineSchedule, Network drtNetwork) {
         final List<PreparedGeometry> preparedGeometries = ShpGeometryUtils.loadPreparedGeometries(
                 ConfigGroup.getInputFileURL(config.getContext(), drtCfg.getDrtServiceAreaShapeFile()));
 
@@ -57,7 +58,7 @@ public class LineServiceModule extends AbstractDvrpModeModule {
                 .collect(Collectors.toMap(DrtStopFacility::getId, f -> f));
 
         //add all stops of the lines
-        drtStops.putAll(parseDrtStopNetworkFromTransitSchedule(config, flexParams.getLineScheduleFile()));
+        drtStops.putAll(stopsOf(lineSchedule));
 
         return () -> ImmutableMap.copyOf(drtStops);
     }
@@ -67,10 +68,19 @@ public class LineServiceModule extends AbstractDvrpModeModule {
     }
 
     private static Map<Id<DrtStopFacility>, DrtStopFacility> parseDrtStopNetworkFromTransitSchedule(Config config, String scheduleFile) {
+        return stopsOf(readSchedule(config, scheduleFile));
+    }
+
+    /** Reads a transit schedule file; the line schedule is read once per run and bound for the mode (as {@link TransitSchedule}). */
+    static TransitSchedule readSchedule(Config config, String scheduleFile) {
         URL url = ConfigGroup.getInputFileURL(config.getContext(), scheduleFile);
         Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
         new TransitScheduleReader(scenario).readURL(url);
-        return scenario.getTransitSchedule()
+        return scenario.getTransitSchedule();
+    }
+
+    private static Map<Id<DrtStopFacility>, DrtStopFacility> stopsOf(TransitSchedule schedule) {
+        return schedule
                 .getFacilities()
                 .values()
                 .stream()
@@ -80,6 +90,9 @@ public class LineServiceModule extends AbstractDvrpModeModule {
 
     @Override
     public void install() {
+        bindModal(TransitSchedule.class).toProvider(modalProvider(
+                getter -> readSchedule(getConfig(), flexParams.getLineScheduleFile()))).asEagerSingleton();
+
         boolean scheduleWaitBeforeDrive = drtCfg.getPrebookingParams().map(PrebookingParams::isScheduleWaitBeforeDrive).orElse(false);
         bindModal(StopWaypointFactory.class).toProvider(modalProvider(getter ->
         {
@@ -88,7 +101,7 @@ public class LineServiceModule extends AbstractDvrpModeModule {
             return new FixedStopWaypointFactory(stopWaypointFactory, getter.getModal(DvrpLoadType.class), stopTimeCalculator);
         }));
 
-        bindModal(DrtStopNetwork.class).toProvider(new FlexibleTransitStopNetworkProvider(getConfig(), drtCfg, flexParams)).asEagerSingleton();
+        bindModal(DrtStopNetwork.class).toProvider(new FlexibleTransitStopNetworkProvider(getConfig(), drtCfg)).asEagerSingleton();
 
         LineServiceCancellationCounter cancellations = new LineServiceCancellationCounter(getMode());
         addEventHandlerBinding().toInstance(cancellations);
@@ -108,13 +121,11 @@ public class LineServiceModule extends AbstractDvrpModeModule {
     private static class FlexibleTransitStopNetworkProvider extends ModalProviders.AbstractProvider<DvrpMode, DrtStopNetwork> {
 
         private final DrtConfigGroup drtCfg;
-        private final FlexibleTransitParams flexParams;
         private final Config config;
 
-        private FlexibleTransitStopNetworkProvider(Config config, DrtConfigGroup drtCfg, FlexibleTransitParams flexParams) {
+        private FlexibleTransitStopNetworkProvider(Config config, DrtConfigGroup drtCfg) {
             super(drtCfg.getMode(), DvrpModes::mode);
             this.drtCfg = drtCfg;
-            this.flexParams = flexParams;
             this.config = config;
         }
 
@@ -126,7 +137,8 @@ public class LineServiceModule extends AbstractDvrpModeModule {
                 case stopbased:
                     return createDrtStopNetworkFromTransitSchedule(config, drtCfg);
                 case serviceAreaBased:
-                    return createDrtStopNetworkFromServiceAreaAndAddLineStops(config, drtCfg, flexParams, getModalInstance(Network.class));
+                    return createDrtStopNetworkFromServiceAreaAndAddLineStops(config, drtCfg, getModalInstance(TransitSchedule.class),
+                            getModalInstance(Network.class));
                 default:
                     throw new RuntimeException("Unsupported operational scheme: " + drtCfg.getOperationalScheme());
             }
