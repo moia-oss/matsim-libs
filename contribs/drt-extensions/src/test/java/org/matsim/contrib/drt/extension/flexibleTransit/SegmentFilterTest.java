@@ -75,6 +75,8 @@ class SegmentFilterTest {
 
 	private final Map<TransitStopFacility, Link> links = new LinkedHashMap<>();
 	private double requestEarliestStart = 0;
+	/** Whether the departures in the plan continue an earlier departure of their chain (see LineService). */
+	private boolean chainedDepartures = false;
 
 	@Test
 	void onDemandStopBetweenItsSegmentStops_isAllowed() {
@@ -100,6 +102,23 @@ class SegmentFilterTest {
 		assertThat(allows(StopFlexibility.stopNetwork, o2, m0, 1, 2, m2Stop, m0Stop, m1Stop)).isTrue();
 		// m0 m1 [o2] m2: o2 in segment 1
 		assertThat(allows(StopFlexibility.stopNetwork, o2, m2, 2, 3, m0Stop, m1Stop, m2Stop)).isFalse();
+	}
+
+	/**
+	 * No passengers on the drive to the first departure of a chain: the open segment before it belongs to no departure. Here
+	 * the vehicle drives from the depot to m0; o2 lies in the open segment of the route.
+	 */
+	@Test
+	void openSegmentBeforeTheFirstDepartureOfAChain_isRefused() {
+		chainedDepartures = false;
+		assertThat(allows(StopFlexibility.stopNetwork, o2, m0, 0, 1, m0Stop, m1Stop, m2Stop)).isFalse();
+	}
+
+	/** The same position before a chained departure whose previous departure is already served: the open segment of that one. */
+	@Test
+	void openSegmentBeforeAChainedDeparture_isAllowedAlsoIfThePreviousIsServed() {
+		chainedDepartures = true;
+		assertThat(allows(StopFlexibility.stopNetwork, o2, m0, 0, 1, m0Stop, m1Stop, m2Stop)).isTrue();
 	}
 
 	@Test
@@ -300,6 +319,7 @@ class SegmentFilterTest {
 		FlexRouteSpec routeSpec = specs.stream().filter(sp -> sp.mandatoryIndexOf(stop) >= 0).findFirst().orElseThrow();
 		LineService service = mock(LineService.class);
 		when(service.getSpec()).thenReturn(routeSpec);
+		when(service.isChainedFromPrevious()).thenReturn(chainedDepartures);
 		when(task.getLineService()).thenReturn(service);
 		Link link = link(stop.getStopFacility()); // outside when(): creates a mock itself
 		when(task.getLink()).thenReturn(link);

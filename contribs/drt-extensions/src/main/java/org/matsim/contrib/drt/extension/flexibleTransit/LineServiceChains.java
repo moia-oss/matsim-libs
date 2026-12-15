@@ -68,7 +68,7 @@ final class LineServiceChains {
 		for (ChainedDeparture chainedDeparture : departure.getChainedDepartures()) {
 			chainedDepartures.add(chainedDeparture.getChainedDepartureId());
 			Departure following = route.getDepartures().get(chainedDeparture.getChainedDepartureId());
-			chained.add(new LineService(line, route, following, spec));
+			chained.add(new LineService(line, route, following, spec, true));
 			addChained(line, route, spec, following, chainedDepartures, chained);
 		}
 	}

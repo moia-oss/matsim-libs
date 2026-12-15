@@ -48,7 +48,8 @@ import java.util.stream.Stream;
  * <li>{@link StopFlexibility#stopNetwork} and {@link StopFlexibility#segments}: at a mandatory stop no new stop task (boarding
  * into an existing stop task as with {@code none}, alighting into the stop task right before); at an on-demand stop only within
  * one of its segments. A segment opened by mandatory stop {@code k} lies between the mandatory stops
- * with index {@code k} and {@code k + 1} in the route (the open segment: up to index 0 of the chained departure). Mandatory
+ * with index {@code k} and {@code k + 1} in the route (the open segment: up to index 0 of the chained departure, not on the
+ * drive to the first departure of a chain). Mandatory
  * stops already served (or after the end of the plan) are not checked. With {@code stopNetwork}, stops on no segment may be used
  * anywhere; with {@code segments}, they are refused.</li>
  * </ul>
@@ -162,10 +163,16 @@ final class SegmentFilter {
 	}
 
 	/**
-	 * A missing mandatory stop before (after) the boarding or alighting fits any segment start (end). Each mandatory stop is
-	 * located in the route of its own departure, so that the open segment also leads to a departure of another route.
+	 * A missing mandatory stop before (after) the boarding or alighting fits any segment start (end), as it is already served
+	 * (or the plan ends). The open segment needs an earlier departure, though: before the first departure of a chain the vehicle
+	 * is on its way to the line and carries no passengers. Each mandatory stop is located in the route of its own departure, so
+	 * that the open segment also leads to a departure of another route.
 	 */
 	static boolean fits(Segment segment, FixedStopWaypoint before, FixedStopWaypoint after) {
+		if (segment.isOpenEnd() && before == null
+			&& (after == null || !((FixedStopTask) after.getTask()).getLineService().isChainedFromPrevious())) {
+			return false;
+		}
 		int endIndex = segment.isOpenEnd() ? 0 : segment.fromIndex() + 1;
 		boolean startFits = before == null || indexOf(before) == segment.fromIndex();
 		boolean endFits = after == null || indexOf(after) == endIndex;

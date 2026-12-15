@@ -51,6 +51,9 @@ class LineServiceDispatchTest {
 
 		assertThat(chains).extracting(c -> c.allServices().stream().map(s -> s.getDeparture().getId().toString()).toList())
 				.containsExactly(List.of("a", "b"), List.of("late"));
+		// only a departure that continues another one is chained from a previous one (open segment, see SegmentFilter)
+		assertThat(chains.getFirst().allServices()).extracting(LineService::isChainedFromPrevious).containsExactly(false, true);
+		assertThat(chains.getLast().service().isChainedFromPrevious()).isFalse();
 	}
 
 	/** Two departures of one route at the same time are two chains (the former sorted set kept only one). */

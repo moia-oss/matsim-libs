@@ -38,6 +38,7 @@ public class LineService {
 	private final TransitRoute route;
 	private final Departure departure;
 	private final FlexRouteSpec spec;
+	private final boolean chainedFromPrevious;
 
 	private int lastCheckpointIdx = -1;
 
@@ -46,10 +47,16 @@ public class LineService {
 	}
 
 	public LineService(TransitLine line, TransitRoute route, Departure departure, FlexRouteSpec spec) {
+		this(line, route, departure, spec, false);
+	}
+
+	/** @param chainedFromPrevious whether the departure continues an earlier departure of its chain */
+	LineService(TransitLine line, TransitRoute route, Departure departure, FlexRouteSpec spec, boolean chainedFromPrevious) {
 		this.line = line;
 		this.route = route;
 		this.departure = departure;
 		this.spec = spec;
+		this.chainedFromPrevious = chainedFromPrevious;
 	}
 
 	public TransitLine getLine() {
@@ -66,6 +73,14 @@ public class LineService {
 
 	public FlexRouteSpec getSpec() {
 		return spec;
+	}
+
+	/**
+	 * Whether the departure continues an earlier departure of its chain, run by the same vehicle. Only then the open segment of
+	 * that earlier departure leads up to this one; before the first departure of a chain, the vehicle carries no passengers.
+	 */
+	public boolean isChainedFromPrevious() {
+		return chainedFromPrevious;
 	}
 
 	/** The mandatory stops of the route, which this service serves as fixed stops. */
