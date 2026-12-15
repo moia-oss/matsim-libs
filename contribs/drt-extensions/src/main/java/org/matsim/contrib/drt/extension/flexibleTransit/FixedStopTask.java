@@ -43,29 +43,45 @@ public class FixedStopTask extends DefaultDrtStopTask {
 	/** The later of the schedule (minimum stop duration, departure time if awaited) and the boarding of prebooked passengers. */
 	@Override
 	public double calcEarliestDepartureTime() {
-		double minimumStopDurationEndTime = getBeginTime() + stop.getMinimumStopDuration();
+		return earliestDepartureTime(getBeginTime(), calcLatestDepartureTime());
+	}
+
+	/**
+	 * As {@link #calcEarliestDepartureTime()}, for the stop beginning at {@code beginTime}. The schedule timing updater computes
+	 * the end of a shifted stop before it sets the new begin time (see {@link FlexibleTransitStayTaskEndTimeCalculator}).
+	 */
+	public double calcEarliestDepartureTime(double beginTime) {
+		return earliestDepartureTime(beginTime, Math.max(beginTime, latestDepartureBound()));
+	}
+
+	private double earliestDepartureTime(double beginTime, double latestDepartureTime) {
+		double minimumStopDurationEndTime = beginTime + stop.getMinimumStopDuration();
 		double scheduleEarliest = ScheduleTimes.earliestDepartureOffset(stop).isDefined() ?
 				Math.max(getRouteDepartureTime() + ScheduleTimes.earliestDepartureOffset(stop).seconds(), minimumStopDurationEndTime) :
 				minimumStopDurationEndTime;
 
 		double passengerEarliest = getPickupRequests().values().stream()
-				.mapToDouble(request -> Math.max(getBeginTime(), request.getEarliestStartTime()) + request.getPickupDuration())
+				.mapToDouble(request -> Math.max(beginTime, request.getEarliestStartTime()) + request.getPickupDuration())
 				.max()
 				.orElse(Double.NEGATIVE_INFINITY);
 
-		return Math.min(Math.max(scheduleEarliest, passengerEarliest), calcLatestDepartureTime());
+		return Math.min(Math.max(scheduleEarliest, passengerEarliest), latestDepartureTime);
 	}
 
 	/** The earlier of the schedule's latest departure and the latest start of boarding passengers, but not before the end. */
 	@Override
 	public double calcLatestDepartureTime() {
+		return Math.max(getEndTime(), latestDepartureBound());
+	}
+
+	private double latestDepartureBound() {
 		double latestRequestDepartureTime = getPickupRequests().values()
 				.stream()
 				.mapToDouble(request -> request.getLatestStartTime())
 				.min()
 				.orElse(Double.MAX_VALUE);
 		double latestScheduleDepartureTime = ScheduleTimes.latestDepartureOffset(stop) + getRouteDepartureTime();
-		return Math.max(getEndTime(), Math.min(latestRequestDepartureTime, latestScheduleDepartureTime));
+		return Math.min(latestRequestDepartureTime, latestScheduleDepartureTime);
 	}
 
 	public TransitRouteStop getStop() {

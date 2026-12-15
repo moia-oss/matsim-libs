@@ -29,6 +29,10 @@ import org.matsim.contrib.dvrp.router.TimeAsTravelDisutility;
 import org.matsim.contrib.dvrp.run.AbstractDvrpModeQSimModule;
 import org.matsim.contrib.dvrp.schedule.ScheduleInquiry;
 import org.matsim.contrib.dvrp.schedule.ScheduleTimingUpdater;
+import org.matsim.contrib.drt.stops.StopTimeCalculator;
+import org.matsim.contrib.dvrp.schedule.DriveTaskUpdater;
+import org.matsim.contrib.dvrp.schedule.ScheduleTimingUpdaterImpl;
+import org.matsim.contrib.drt.schedule.DrtScheduleTimingUpdater;
 import org.matsim.contrib.dvrp.vrpagent.VrpAgentLogic;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.mobsim.framework.MobsimTimer;
@@ -143,6 +147,13 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
         bindModal(CostCalculationStrategy.class).toProvider(modalProvider(
                 getter -> new LineServiceCostCalculationStrategy(getter.getModal(PassengerStopDurationProvider.class), flexParams.isEnforceMaxWait(),
                         flexParams.isLimitTravelTime())));
+
+        // as in drt, but mandatory stops take their earliest departure from the new begin time when shifted
+        bindModal(ScheduleTimingUpdater.class).toProvider(modalProvider(
+                getter -> new DrtScheduleTimingUpdater(new ScheduleTimingUpdaterImpl(getter.get(MobsimTimer.class),
+                        new FlexibleTransitStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)),
+                        getter.getModal(DriveTaskUpdater.class)), getter.getModal(PassengerStopDurationProvider.class))))
+                .asEagerSingleton();
 
 
 
