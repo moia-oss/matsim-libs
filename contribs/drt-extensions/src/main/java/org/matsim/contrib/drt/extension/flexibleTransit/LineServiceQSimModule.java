@@ -77,6 +77,16 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 	@Override
 	protected void configureQSim() {
 
+		// which vehicle runs a line service chain; bind another strategy for the mode to replace it
+		bindModal(FlexibleTransitVehicleSelectionStrategy.class).toProvider(modalProvider(getter -> {
+			TravelTime travelTime = getter.getModal(TravelTime.class);
+			Network network = getter.getModal(Network.class);
+			LeastCostPathCalculator router = new SpeedyALTFactory().createPathCalculator(network,
+					new TimeAsTravelDisutility(travelTime), travelTime);
+			return new SelectVehicleWithLeastInsertionCosts(new LineServiceInsertionTimeCalculator(router, travelTime, network),
+					network, requiredCapacity);
+		})).asEagerSingleton();
+
 		bindModal(LineServiceManager.class).toProvider(modalProvider(getter -> {
 
 			TravelTime travelTime = getter.getModal(TravelTime.class);
@@ -85,13 +95,8 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 			LeastCostPathCalculator router = new SpeedyALTFactory().createPathCalculator(network,
 					new TimeAsTravelDisutility(travelTime), travelTime);
 
-			FlexibleTransitVehicleSelectionStrategy insertionStrategy =
-					new SelectVehicleWithLeastInsertionCosts(new LineServiceInsertionTimeCalculator(router, travelTime, network),
-							network,
-							this.requiredCapacity);
-
 			return new LineServiceManager(getter.getModal(TransitSchedule.class),
-					insertionStrategy,
+					getter.getModal(FlexibleTransitVehicleSelectionStrategy.class),
 					getter.getModal(Network.class),
 					getter.getModal(TravelTime.class),
 					router,
