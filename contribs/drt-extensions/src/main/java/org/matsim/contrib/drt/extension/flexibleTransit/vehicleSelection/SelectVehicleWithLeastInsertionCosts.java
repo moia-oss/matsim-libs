@@ -1,3 +1,22 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
 package org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection;
 
 import org.matsim.contrib.drt.extension.flexibleTransit.ScheduleTimes;
@@ -17,162 +36,162 @@ import java.util.*;
 
 public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehicleSelectionStrategy {
 
-    private LineServiceInsertionTimeCalculator lineServiceInsertionTimeCalculator;
-    private Network network;
+	private LineServiceInsertionTimeCalculator lineServiceInsertionTimeCalculator;
+	private Network network;
 
-    private final DvrpLoad requiredLoad;
+	private final DvrpLoad requiredLoad;
 
-    public SelectVehicleWithLeastInsertionCosts(LineServiceInsertionTimeCalculator lineServiceInsertionTimeCalculator, Network network, DvrpLoad requiredLoad) {
-        this.lineServiceInsertionTimeCalculator = lineServiceInsertionTimeCalculator;
-        this.network = network;
-        this.requiredLoad = requiredLoad;
-    }
+	public SelectVehicleWithLeastInsertionCosts(LineServiceInsertionTimeCalculator lineServiceInsertionTimeCalculator, Network network, DvrpLoad requiredLoad) {
+		this.lineServiceInsertionTimeCalculator = lineServiceInsertionTimeCalculator;
+		this.network = network;
+		this.requiredLoad = requiredLoad;
+	}
 
-    private static void validateInsertionInfoAndMemorize(VehicleEntry vehicleEntry,
-                                                         LineServiceInsertionTimeCalculator.LineServiceInsertionTimeInfo info,
-                                                         int i,
-                                                         List<LineServiceInsertion> candidates) {
-        if (!info.isFeasible()) {
-            return;
-        }
+	private static void validateInsertionInfoAndMemorize(VehicleEntry vehicleEntry,
+														 LineServiceInsertionTimeCalculator.LineServiceInsertionTimeInfo info,
+														 int i,
+														 List<LineServiceInsertion> candidates) {
+		if (!info.isFeasible()) {
+			return;
+		}
 
-        if (vehicleEntry.getSlackTime(i) < info.getAdditionalTime()) {
-            return;
-        }
+		if (vehicleEntry.getSlackTime(i) < info.getAdditionalTime()) {
+			return;
+		}
 
-        candidates.add(new LineServiceInsertion(
-                vehicleEntry,
-                // cost: additional drive time; waiting before the start of the line service is not counted
-                info.getAdditionalTime(),
-                i));
-    }
+		candidates.add(new LineServiceInsertion(
+				vehicleEntry,
+				// cost: additional drive time; waiting before the start of the line service is not counted
+				info.getAdditionalTime(),
+				i));
+	}
 
-    @Override
-    public Optional<LineServiceInsertion> selectVehicle(double now, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries, LineServiceChain serviceChain) {
-        List<LineService> allChainedServices = serviceChain.allServices();
-        Verify.verify(!allChainedServices.isEmpty());
+	@Override
+	public Optional<LineServiceInsertion> selectVehicle(double now, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries, LineServiceChain serviceChain) {
+		List<LineService> allChainedServices = serviceChain.allServices();
+		Verify.verify(!allChainedServices.isEmpty());
 
-        double lastArrivalTimeProxy =  allChainedServices.getLast().getDeparture().getDepartureTime() +
-                ScheduleTimes.latestArrivalOffset(allChainedServices.getLast().getRoute(),
-                        allChainedServices.getLast().getMandatoryStops().getLast());
+		double lastArrivalTimeProxy =  allChainedServices.getLast().getDeparture().getDepartureTime() +
+				ScheduleTimes.latestArrivalOffset(allChainedServices.getLast().getRoute(),
+						allChainedServices.getLast().getMandatoryStops().getLast());
 
-        List<LineServiceInsertion> candidates = new ArrayList<>();
+		List<LineServiceInsertion> candidates = new ArrayList<>();
 
-        for (VehicleEntry vehicleEntry : vehicleEntries.values()) {
+		for (VehicleEntry vehicleEntry : vehicleEntries.values()) {
 
-            //check vehicle service times
-            if (vehicleEntry.vehicle.getServiceBeginTime() > now ||
-                    lastArrivalTimeProxy > vehicleEntry.vehicle.getServiceEndTime()) {
-                continue;
-            }
+			//check vehicle service times
+			if (vehicleEntry.vehicle.getServiceBeginTime() > now ||
+					lastArrivalTimeProxy > vehicleEntry.vehicle.getServiceEndTime()) {
+				continue;
+			}
 
-            DvrpLoad capacity = vehicleEntry.vehicle.getCapacity();
+			DvrpLoad capacity = vehicleEntry.vehicle.getCapacity();
 
-            if (vehicleEntry.start.task.isPresent()
-                    && vehicleEntry.start.task.get() instanceof CapacityChangeTask capacityChangeTask) {
-                capacity = capacityChangeTask.getChangedCapacity();
-            }
+			if (vehicleEntry.start.task.isPresent()
+					&& vehicleEntry.start.task.get() instanceof CapacityChangeTask capacityChangeTask) {
+				capacity = capacityChangeTask.getChangedCapacity();
+			}
 
-            if (vehicleEntry.stops.isEmpty()) {
+			if (vehicleEntry.stops.isEmpty()) {
 
-                if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)
-                        && atDepartureBoundary(vehicleEntry, 0, serviceChain)) {
+				if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)
+						&& atDepartureBoundary(vehicleEntry, 0, serviceChain)) {
 
-                    var info =
-                            lineServiceInsertionTimeCalculator.calculateChainFromStart(
-                                    vehicleEntry.start,
-                                    null,
-                                    allChainedServices);
+					var info =
+							lineServiceInsertionTimeCalculator.calculateChainFromStart(
+									vehicleEntry.start,
+									null,
+									allChainedServices);
 
-                    validateInsertionInfoAndMemorize(
-                            vehicleEntry,
-                            info,
-                            0,
-                            candidates);
-                }
+					validateInsertionInfoAndMemorize(
+							vehicleEntry,
+							info,
+							0,
+							candidates);
+				}
 
-            } else {
+			} else {
 
-                if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)
-                        && atDepartureBoundary(vehicleEntry, 0, serviceChain)) {
-                    // check insertion before first stop
-                    var info =
-                            lineServiceInsertionTimeCalculator.calculateChainFromStart(
-                                    vehicleEntry.start,
-                                    vehicleEntry.stops.getFirst(),
-                                    allChainedServices);
+				if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)
+						&& atDepartureBoundary(vehicleEntry, 0, serviceChain)) {
+					// check insertion before first stop
+					var info =
+							lineServiceInsertionTimeCalculator.calculateChainFromStart(
+									vehicleEntry.start,
+									vehicleEntry.stops.getFirst(),
+									allChainedServices);
 
-                    validateInsertionInfoAndMemorize(vehicleEntry, info, 0, candidates);
-                }
+					validateInsertionInfoAndMemorize(vehicleEntry, info, 0, candidates);
+				}
 
 
-                // after existing stops
-                for (int i = 1; i <= vehicleEntry.stops.size(); i++) {
+				// after existing stops
+				for (int i = 1; i <= vehicleEntry.stops.size(); i++) {
 
-                    Optional<DvrpLoad> changedCapacity =
-                            vehicleEntry.stops.get(i -1).getChangedCapacity();
+					Optional<DvrpLoad> changedCapacity =
+							vehicleEntry.stops.get(i -1).getChangedCapacity();
 
-                    if (changedCapacity.isPresent()) {
-                        capacity = changedCapacity.get();
-                    }
+					if (changedCapacity.isPresent()) {
+						capacity = changedCapacity.get();
+					}
 
-                    if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, i)
-                        && atDepartureBoundary(vehicleEntry, i, serviceChain)) {
-                        StopWaypoint previousStop =
-                                vehicleEntry.stops.get(i - 1);
+					if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, i)
+						&& atDepartureBoundary(vehicleEntry, i, serviceChain)) {
+						StopWaypoint previousStop =
+								vehicleEntry.stops.get(i - 1);
 
-                        StopWaypoint nextStop =
-                                i < vehicleEntry.stops.size()
-                                        ? vehicleEntry.stops.get(i)
-                                        : null;
+						StopWaypoint nextStop =
+								i < vehicleEntry.stops.size()
+										? vehicleEntry.stops.get(i)
+										: null;
 
-                        var info =
-                                lineServiceInsertionTimeCalculator.calculateChainAfterStop(
-                                        previousStop,
-                                        nextStop,
-                                        allChainedServices);
+						var info =
+								lineServiceInsertionTimeCalculator.calculateChainAfterStop(
+										previousStop,
+										nextStop,
+										allChainedServices);
 
-                        validateInsertionInfoAndMemorize(vehicleEntry, info, i, candidates);
-                    }
+						validateInsertionInfoAndMemorize(vehicleEntry, info, i, candidates);
+					}
 
-                }
-            }
-        }
+				}
+			}
+		}
 
-        return candidates.stream()
-                .min(Comparator.comparingDouble(LineServiceInsertion::cost));
-    }
+		return candidates.stream()
+				.min(Comparator.comparingDouble(LineServiceInsertion::cost));
+	}
 
-    /**
-     * Whether a chain inserted at {@code index} (0 = before the first stop, i = after stop i - 1) lies between two departures in
-     * the plan, not inside one, and in departure order. The line service manager expects the departures of a vehicle to
-     * end in departure order; a chain inside a departure would also interleave two lines.
-     */
-    static boolean atDepartureBoundary(VehicleEntry vehicleEntry, int index, LineServiceChain chain) {
-        FixedStopTask before = null;
-        for (int i = 0; i < index; i++) {
-            if (vehicleEntry.stops.get(i).getTask() instanceof FixedStopTask fixed) {
-                before = fixed;
-            }
-        }
-        FixedStopTask after = null;
-        for (int i = index; i < vehicleEntry.stops.size() && after == null; i++) {
-            if (vehicleEntry.stops.get(i).getTask() instanceof FixedStopTask fixed) {
-                after = fixed;
-            }
-        }
-        if (after != null && after.getStop() != after.getLineService().getMandatoryStops().getFirst()) {
-            return false; // the next mandatory stop continues a departure
-        }
-        return chain.runsBetween(before == null ? null : before.getLineService(), after == null ? null : after.getLineService());
-    }
+	/**
+	 * Whether a chain inserted at {@code index} (0 = before the first stop, i = after stop i - 1) lies between two departures in
+	 * the plan, not inside one, and in departure order. The line service manager expects the departures of a vehicle to
+	 * end in departure order; a chain inside a departure would also interleave two lines.
+	 */
+	static boolean atDepartureBoundary(VehicleEntry vehicleEntry, int index, LineServiceChain chain) {
+		FixedStopTask before = null;
+		for (int i = 0; i < index; i++) {
+			if (vehicleEntry.stops.get(i).getTask() instanceof FixedStopTask fixed) {
+				before = fixed;
+			}
+		}
+		FixedStopTask after = null;
+		for (int i = index; i < vehicleEntry.stops.size() && after == null; i++) {
+			if (vehicleEntry.stops.get(i).getTask() instanceof FixedStopTask fixed) {
+				after = fixed;
+			}
+		}
+		if (after != null && after.getStop() != after.getLineService().getMandatoryStops().getFirst()) {
+			return false; // the next mandatory stop continues a departure
+		}
+		return chain.runsBetween(before == null ? null : before.getLineService(), after == null ? null : after.getLineService());
+	}
 
-    /**
-     * Whether no passenger is on board after waypoint {@code index} (0 = vehicle start, i = stop i - 1). A line service chain
-     * inserted there runs before the stops that follow, so passengers on board would ride along the whole chain.
-     */
-    static boolean emptyAfter(VehicleEntry vehicleEntry, int index) {
-        return vehicleEntry.getWaypoint(index).getOutgoingOccupancy().isEmpty();
-    }
+	/**
+	 * Whether no passenger is on board after waypoint {@code index} (0 = vehicle start, i = stop i - 1). A line service chain
+	 * inserted there runs before the stops that follow, so passengers on board would ride along the whole chain.
+	 */
+	static boolean emptyAfter(VehicleEntry vehicleEntry, int index) {
+		return vehicleEntry.getWaypoint(index).getOutgoingOccupancy().isEmpty();
+	}
 
 }

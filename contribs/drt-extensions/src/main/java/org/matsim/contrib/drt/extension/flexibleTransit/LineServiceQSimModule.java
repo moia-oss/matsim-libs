@@ -1,3 +1,22 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import org.matsim.api.core.v01.network.Network;
@@ -44,119 +63,119 @@ import org.matsim.pt.transitSchedule.api.TransitSchedule;
 
 public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 
-    private final DrtConfigGroup drtCfg;
-    private final FlexibleTransitParams flexParams;
-    private final DvrpLoad requiredCapacity;
+	private final DrtConfigGroup drtCfg;
+	private final FlexibleTransitParams flexParams;
+	private final DvrpLoad requiredCapacity;
 
-    /**
-     * @param flexParams       the flexible transit parameters of the mode
-     * @param requiredCapacity vehicle capacity needed to run a line service; a line service is only inserted into a vehicle
-     *                         schedule where no passenger is on board. Vehicle capacities can change over time.
-     */
-    public LineServiceQSimModule(DrtConfigGroup drtCfg, FlexibleTransitParams flexParams, DvrpLoad requiredCapacity) {
-        super(drtCfg.getMode());
-        this.drtCfg = drtCfg;
-        this.flexParams = flexParams;
-        this.requiredCapacity = requiredCapacity;
-    }
+	/**
+	 * @param flexParams       the flexible transit parameters of the mode
+	 * @param requiredCapacity vehicle capacity needed to run a line service; a line service is only inserted into a vehicle
+	 *                         schedule where no passenger is on board. Vehicle capacities can change over time.
+	 */
+	public LineServiceQSimModule(DrtConfigGroup drtCfg, FlexibleTransitParams flexParams, DvrpLoad requiredCapacity) {
+		super(drtCfg.getMode());
+		this.drtCfg = drtCfg;
+		this.flexParams = flexParams;
+		this.requiredCapacity = requiredCapacity;
+	}
 
-    @Override
-    protected void configureQSim() {
+	@Override
+	protected void configureQSim() {
 
-        bindModal(LineServiceManager.class).toProvider(modalProvider(getter -> {
+		bindModal(LineServiceManager.class).toProvider(modalProvider(getter -> {
 
-            TravelTime travelTime = getter.getModal(TravelTime.class);
-            Network network = getter.getModal(Network.class);
+			TravelTime travelTime = getter.getModal(TravelTime.class);
+			Network network = getter.getModal(Network.class);
 
-            LeastCostPathCalculator router = new SpeedyALTFactory().createPathCalculator(network,
-                    new TimeAsTravelDisutility(travelTime), travelTime);
+			LeastCostPathCalculator router = new SpeedyALTFactory().createPathCalculator(network,
+					new TimeAsTravelDisutility(travelTime), travelTime);
 
-            FlexibleTransitVehicleSelectionStrategy insertionStrategy =
-                    new SelectVehicleWithLeastInsertionCosts(new LineServiceInsertionTimeCalculator(router, travelTime, network),
-                            network,
-                            this.requiredCapacity);
+			FlexibleTransitVehicleSelectionStrategy insertionStrategy =
+					new SelectVehicleWithLeastInsertionCosts(new LineServiceInsertionTimeCalculator(router, travelTime, network),
+							network,
+							this.requiredCapacity);
 
-            return new LineServiceManager(getter.getModal(TransitSchedule.class),
-                    insertionStrategy,
-                    getter.getModal(Network.class),
-                    getter.getModal(TravelTime.class),
-                    router,
-                    getter.getModal(QsimScopeForkJoinPool.class).getPool(),
-                    getter.getModal(VehicleEntry.EntryFactory.class),
-                    getter.getModal(Fleet.class),
-                    getter.get(EventsManager.class),
-                    getter.getModal(DrtTaskFactory.class),
-                    flexParams.getLineServiceLeadTime(),
-                    getMode()
-                    );
-                })
-        ).asEagerSingleton();
+			return new LineServiceManager(getter.getModal(TransitSchedule.class),
+					insertionStrategy,
+					getter.getModal(Network.class),
+					getter.getModal(TravelTime.class),
+					router,
+					getter.getModal(QsimScopeForkJoinPool.class).getPool(),
+					getter.getModal(VehicleEntry.EntryFactory.class),
+					getter.getModal(Fleet.class),
+					getter.get(EventsManager.class),
+					getter.getModal(DrtTaskFactory.class),
+					flexParams.getLineServiceLeadTime(),
+					getMode()
+					);
+				})
+		).asEagerSingleton();
 
-        addModalComponent(DrtOptimizer.class, modalProvider(
-                getter -> {
-                    return new LineServiceDrtOptimizer(
-                            new DefaultDrtOptimizer(
-                                    getter.getModal(QsimScopeForkJoinPool.class),
-                                    drtCfg,
-                                    getter.getModal(Fleet.class),
-                                    getter.get(MobsimTimer.class),
-                                    getter.getModal(DepotFinder.class),
-                                    getter.getModal(RebalancingStrategy.class),
-                                    getter.getModal(ScheduleInquiry.class),
-                                    getter.getModal(ScheduleTimingUpdater.class),
-                                    getter.getModal(EmptyVehicleRelocator.class),
-                                    getter.getModal(UnplannedRequestInserter.class),
-                                    getter.getModal(DrtRequestInsertionRetryQueue.class)),
-                            getter.getModal(LineServiceManager.class));
-                }));
+		addModalComponent(DrtOptimizer.class, modalProvider(
+				getter -> {
+					return new LineServiceDrtOptimizer(
+							new DefaultDrtOptimizer(
+									getter.getModal(QsimScopeForkJoinPool.class),
+									drtCfg,
+									getter.getModal(Fleet.class),
+									getter.get(MobsimTimer.class),
+									getter.getModal(DepotFinder.class),
+									getter.getModal(RebalancingStrategy.class),
+									getter.getModal(ScheduleInquiry.class),
+									getter.getModal(ScheduleTimingUpdater.class),
+									getter.getModal(EmptyVehicleRelocator.class),
+									getter.getModal(UnplannedRequestInserter.class),
+									getter.getModal(DrtRequestInsertionRetryQueue.class)),
+							getter.getModal(LineServiceManager.class));
+				}));
 
-        bindModal(SegmentFilter.class).toProvider(modalProvider(
-                getter -> new SegmentFilter(flexParams.getStopFlexibility(), getter.getModal(TransitSchedule.class))))
-                .asEagerSingleton();
+		bindModal(SegmentFilter.class).toProvider(modalProvider(
+				getter -> new SegmentFilter(flexParams.getStopFlexibility(), getter.getModal(TransitSchedule.class))))
+				.asEagerSingleton();
 
-        bindModal(InsertionCostCalculator.class).toProvider(modalProvider(
-                getter -> new LineServiceInsertionCostCalculator(getter.getModal(LineServiceManager.class),
-                        new DefaultInsertionCostCalculator(getter.getModal(CostCalculationStrategy.class),
-                                drtCfg.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet()),
-                        getter.getModal(SegmentFilter.class))));
+		bindModal(InsertionCostCalculator.class).toProvider(modalProvider(
+				getter -> new LineServiceInsertionCostCalculator(getter.getModal(LineServiceManager.class),
+						new DefaultInsertionCostCalculator(getter.getModal(CostCalculationStrategy.class),
+								drtCfg.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet()),
+						getter.getModal(SegmentFilter.class))));
 
-        // only vehicles with an active line service (and, with stopFlexibility=segments, a line serving the request)
-        bindModal(RequestFleetFilter.class).toProvider(modalProvider(
-                getter -> new LineServiceFleetFilter(getter.getModal(LineServiceManager.class),
-                        getter.getModal(SegmentFilter.class))));
-
-
-        bindModal(VrpAgentLogic.DynActionCreator.class).toProvider(modalProvider(getter -> {
-            VrpAgentLogic.DynActionCreator delegate = getter.getModal(DrtActionCreator.class);
-
-            if (drtCfg.getPrebookingParams().isPresent()) {
-                DvrpLoadType loadType = getter.getModal(DvrpLoadType.class);
-                PassengerStopDurationProvider stopDurationProvider = getter.getModal(PassengerStopDurationProvider.class);
-                PassengerHandler passengerHandler = (PassengerEngine) getter.getModal(PassengerHandler.class);
-                AbandonVoter abandonVoter = getter.getModal(AbandonVoter.class);
-                PrebookingManager prebookingManager = getter.getModal(PrebookingManager.class);
-                delegate = new PrebookingActionCreator(passengerHandler, delegate, stopDurationProvider, prebookingManager,
-                        abandonVoter, loadType);
-            }
-
-            return new FixedStopActivityCreator(delegate, getter.get(EventsManager.class),
-                    getter.get(MobsimTimer.class), getMode(), getter.getModal(LineServiceManager.class));
-
-        }));
-
-        bindModal(CostCalculationStrategy.class).toProvider(modalProvider(
-                getter -> new LineServiceCostCalculationStrategy(getter.getModal(PassengerStopDurationProvider.class), flexParams.isEnforceMaxWait(),
-                        flexParams.isLimitTravelTime())));
-
-        // as in drt, but mandatory stops take their earliest departure from the new begin time when shifted
-        bindModal(ScheduleTimingUpdater.class).toProvider(modalProvider(
-                getter -> new DrtScheduleTimingUpdater(new ScheduleTimingUpdaterImpl(getter.get(MobsimTimer.class),
-                        new FlexibleTransitStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)),
-                        getter.getModal(DriveTaskUpdater.class)), getter.getModal(PassengerStopDurationProvider.class))))
-                .asEagerSingleton();
+		// only vehicles with an active line service (and, with stopFlexibility=segments, a line serving the request)
+		bindModal(RequestFleetFilter.class).toProvider(modalProvider(
+				getter -> new LineServiceFleetFilter(getter.getModal(LineServiceManager.class),
+						getter.getModal(SegmentFilter.class))));
 
 
+		bindModal(VrpAgentLogic.DynActionCreator.class).toProvider(modalProvider(getter -> {
+			VrpAgentLogic.DynActionCreator delegate = getter.getModal(DrtActionCreator.class);
+
+			if (drtCfg.getPrebookingParams().isPresent()) {
+				DvrpLoadType loadType = getter.getModal(DvrpLoadType.class);
+				PassengerStopDurationProvider stopDurationProvider = getter.getModal(PassengerStopDurationProvider.class);
+				PassengerHandler passengerHandler = (PassengerEngine) getter.getModal(PassengerHandler.class);
+				AbandonVoter abandonVoter = getter.getModal(AbandonVoter.class);
+				PrebookingManager prebookingManager = getter.getModal(PrebookingManager.class);
+				delegate = new PrebookingActionCreator(passengerHandler, delegate, stopDurationProvider, prebookingManager,
+						abandonVoter, loadType);
+			}
+
+			return new FixedStopActivityCreator(delegate, getter.get(EventsManager.class),
+					getter.get(MobsimTimer.class), getMode(), getter.getModal(LineServiceManager.class));
+
+		}));
+
+		bindModal(CostCalculationStrategy.class).toProvider(modalProvider(
+				getter -> new LineServiceCostCalculationStrategy(getter.getModal(PassengerStopDurationProvider.class), flexParams.isEnforceMaxWait(),
+						flexParams.isLimitTravelTime())));
+
+		// as in drt, but mandatory stops take their earliest departure from the new begin time when shifted
+		bindModal(ScheduleTimingUpdater.class).toProvider(modalProvider(
+				getter -> new DrtScheduleTimingUpdater(new ScheduleTimingUpdaterImpl(getter.get(MobsimTimer.class),
+						new FlexibleTransitStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)),
+						getter.getModal(DriveTaskUpdater.class)), getter.getModal(PassengerStopDurationProvider.class))))
+				.asEagerSingleton();
 
 
-    }
+
+
+	}
 }
