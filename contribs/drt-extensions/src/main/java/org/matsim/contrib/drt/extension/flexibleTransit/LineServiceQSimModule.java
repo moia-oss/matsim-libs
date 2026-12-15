@@ -46,8 +46,8 @@ public class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 
     /**
      * @param flexParams       the flexible transit parameters of the mode
-     * @param requiredCapacity The required vehicle capacity (disregarding occupancy!) in order to schedule a line service.
-     *                         Note that vehicle capacities can change over time.
+     * @param requiredCapacity vehicle capacity needed to run a line service; a line service is only inserted into a vehicle
+     *                         schedule where no passenger is on board. Vehicle capacities can change over time.
      */
     public LineServiceQSimModule(DrtConfigGroup drtCfg, FlexibleTransitParams flexParams, DvrpLoad requiredCapacity) {
         super(drtCfg.getMode());

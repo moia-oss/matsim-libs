@@ -13,7 +13,7 @@ public final class FlexibleTransit {
 	/**
 	 * Adds the line service modules for the mode. Prebooking, if wanted, is installed separately, as for any drt mode.
 	 *
-	 * @param requiredCapacity vehicle capacity (disregarding occupancy) needed to run a line service
+	 * @param requiredCapacity vehicle capacity needed to run a line service (inserted where no passenger is on board)
 	 * @throws IllegalArgumentException if the mode has no {@link FlexibleTransitParams}
 	 */
 	public static void install(Controler controller, DrtWithExtensionsConfigGroup drtCfg, DvrpLoad requiredCapacity) {

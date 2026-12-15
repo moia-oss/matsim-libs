@@ -74,7 +74,7 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 
             if (vehicleEntry.stops.isEmpty()) {
 
-                if (requiredLoad.fitsIn(capacity)) {
+                if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)) {
 
                     var info =
                             lineServiceInsertionTimeCalculator.calculateChainFromStart(
@@ -91,7 +91,7 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 
             } else {
 
-                if (requiredLoad.fitsIn(capacity)) {
+                if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, 0)) {
                     // check insertion before first stop
                     var info =
                             lineServiceInsertionTimeCalculator.calculateChainFromStart(
@@ -113,7 +113,7 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
                         capacity = changedCapacity.get();
                     }
 
-                    if (requiredLoad.fitsIn(capacity)) {
+                    if (requiredLoad.fitsIn(capacity) && emptyAfter(vehicleEntry, i)) {
                         StopWaypoint previousStop =
                                 vehicleEntry.stops.get(i - 1);
 
@@ -137,6 +137,14 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 
         return candidates.stream()
                 .min(Comparator.comparingDouble(LineServiceInsertion::cost));
+    }
+
+    /**
+     * Whether no passenger is on board after waypoint {@code index} (0 = vehicle start, i = stop i - 1). A line service chain
+     * inserted there runs before the stops that follow, so passengers on board would ride along the whole chain.
+     */
+    static boolean emptyAfter(VehicleEntry vehicleEntry, int index) {
+        return vehicleEntry.getWaypoint(index).getOutgoingOccupancy().isEmpty();
     }
 
 }
