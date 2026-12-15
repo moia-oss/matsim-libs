@@ -35,6 +35,11 @@ import org.matsim.core.router.util.TravelTime;
 
 import java.util.List;
 
+/**
+ * Times of a line service chain inserted after a waypoint of a vehicle: access drive to the first mandatory stop of each service,
+ * waiting until its departure, the scheduled service duration, and the drive back to the next planned stop. A chain is infeasible
+ * if the vehicle cannot reach a first stop by its latest departure.
+ */
 public class LineServiceInsertionTimeCalculator {
 
 	private final LeastCostPathCalculator router;
@@ -90,7 +95,7 @@ public class LineServiceInsertionTimeCalculator {
 
 			/*
 			 * A service starts at its first mandatory stop: not before the departure time (the vehicle waits there, as in
-			 * LineServiceScheduler.addLineService), and at the latest at the latest departure of that stop (F1). Its end is
+			 * LineServiceScheduler.addLineService), and at the latest at the latest departure of that stop. Its end is
 			 * then the start plus the scheduled time from the first to the last mandatory stop.
 			 */
 			double departureTime = service.getDeparture().getDepartureTime();

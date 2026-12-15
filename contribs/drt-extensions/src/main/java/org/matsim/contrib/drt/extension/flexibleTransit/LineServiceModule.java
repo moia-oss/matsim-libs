@@ -56,6 +56,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Controller-level bindings of a flexible transit mode: reads the line schedule once, builds the stop network and the
+ * waypoint factory for mandatory stops, and writes the flexible transit outputs.
+ */
 class LineServiceModule extends AbstractDvrpModeModule {
 	private final DrtConfigGroup drtCfg;
 	private final FlexibleTransitParams flexParams;

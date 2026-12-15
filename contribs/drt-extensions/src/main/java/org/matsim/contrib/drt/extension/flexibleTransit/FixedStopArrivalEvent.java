@@ -30,6 +30,10 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 import java.util.Map;
 
+/**
+ * Thrown when a vehicle of a flexible transit mode arrives at a mandatory stop of a line service, with the line, route, departure
+ * and stop facility of the transit schedule.
+ */
 public class FixedStopArrivalEvent extends Event {
 
 	private final String mode;

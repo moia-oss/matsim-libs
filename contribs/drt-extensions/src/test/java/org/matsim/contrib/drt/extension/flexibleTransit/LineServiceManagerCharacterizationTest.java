@@ -83,9 +83,9 @@ import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 /**
- * Characterisation of the vehicle assignment in {@link LineServiceManager} (MOB-1747): how a chain of line services is
- * placed on a vehicle schedule. The known failures F4, F5, F6 and F10 were asserted here as {@code knownBug...} and are fixed
- * since MOB-1752; the tests now assert the fixed behaviour.
+ * Characterisation of the vehicle assignment in {@link LineServiceManager}: how a chain of line services is placed on a
+ * vehicle schedule, including the cases of a missing vehicle, a driving vehicle, an ongoing stop and a chain between two
+ * services already on the vehicle.
  * <p>
  * Network: nodes 0..5 on a line, 1000 m apart, 10 m/s. Route with stops s1 (link 3_4, offset 0) and s2 (link 4_5, offset
  * 300 s). The vehicle selection is fixed per test (vehicle and insertion index); vehicle entries are built from the
@@ -176,7 +176,7 @@ class LineServiceManagerCharacterizationTest {
 		assertThat(fixedStops(vehicle).getFirst().getBeginTime()).isEqualTo(7200);
 	}
 
-	/** No vehicle for a chain: the chain is cancelled with an event, the simulation goes on (F6, fixed in MOB-1752). */
+	/** No vehicle for a chain: the chain is cancelled with an event, the simulation goes on */
 	@Test
 	void noVehicle_chainIsCancelledWithAnEvent() {
 		DvrpVehicle vehicle = idleVehicle(link("0_1"));
@@ -222,7 +222,7 @@ class LineServiceManagerCharacterizationTest {
 				.containsEntry(LineServiceCancelledEvent.ATTRIBUTE_MODE, "flexMode");
 	}
 
-	/** Vehicle without stops but driving (e.g. rebalancing): the drive is diverted to the line start (F4, fixed in MOB-1752). */
+	/** Vehicle without stops but driving (e.g. rebalancing): the drive is diverted to the line start */
 	@Test
 	void vehicleDrivingWithoutStops_driveIsDiverted() {
 		DvrpVehicle vehicle = vehicle(link("0_1"));
@@ -256,7 +256,7 @@ class LineServiceManagerCharacterizationTest {
 		assertThat(fixedStops(vehicle).getFirst().getBeginTime()).isEqualTo(7200);
 	}
 
-	/** Insertion at index 0 during an ongoing stop: the stop ends first, its later stops follow the line (F5, fixed in MOB-1752). */
+	/** Insertion at index 0 during an ongoing stop: the stop ends first, its later stops follow the line */
 	@Test
 	void insertionAtIndex0DuringOngoingStop_lineStartsAfterTheStop() {
 		DvrpVehicle vehicle = vehicle(link("0_1"));
@@ -288,7 +288,7 @@ class LineServiceManagerCharacterizationTest {
 	}
 
 	/**
-	 * A chain inserted between two services already on the vehicle is queued in departure order (F10, fixed in MOB-1752).
+	 * A chain inserted between two services already on the vehicle is queued in departure order.
 	 * The vehicle runs d1, d3, d2, and so does the queue: all arrivals pass.
 	 */
 	@Test

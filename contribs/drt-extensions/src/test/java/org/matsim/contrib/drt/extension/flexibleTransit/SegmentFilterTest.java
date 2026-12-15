@@ -111,7 +111,7 @@ class SegmentFilterTest {
 	}
 
 	/**
-	 * Counter-check F12: boarding at a mandatory stop only into its stop task. Here the m1 stop task ends before the request may
+	 * Counter-check: boarding at a mandatory stop only into its stop task. Here the m1 stop task ends before the request may
 	 * start, so the scheduler would add a new stop at m1; before, this was allowed because the previous waypoint is on the link.
 	 */
 	@Test

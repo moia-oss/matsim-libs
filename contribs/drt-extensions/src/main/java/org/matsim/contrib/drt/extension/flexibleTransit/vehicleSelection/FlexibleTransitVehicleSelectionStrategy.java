@@ -27,6 +27,7 @@ import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
 import java.util.Map;
 import java.util.Optional;
 
+/** Chooses the vehicle and the position in its schedule at which a line service chain is inserted. */
 public interface FlexibleTransitVehicleSelectionStrategy {
 	Optional<LineServiceInsertion> selectVehicle(double now, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries, LineServiceChain schedulableService);
 

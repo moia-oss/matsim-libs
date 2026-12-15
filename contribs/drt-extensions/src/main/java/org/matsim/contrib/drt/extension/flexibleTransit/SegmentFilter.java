@@ -103,7 +103,7 @@ final class SegmentFilter {
 		boolean pickupMandatory = isMandatory(pickupStops, prevOfPickup, nextOfPickup, lineService);
 		boolean dropoffMandatory = isMandatory(dropoffStops, prevOfDropoff, nextOfDropoff, lineService);
 
-		// at a mandatory stop no new stop task: boarding only into an existing one (as the scheduler merges it, F12), alighting
+		// at a mandatory stop no new stop task: boarding only into an existing one (as the scheduler merges it), alighting
 		// only into the stop task right before (the scheduler merges it then)
 		if (pickupMandatory && !StopMerge.pickupMergesIntoExistingStop(request, pickup, insertion.vehicleEntry)
 			|| dropoffMandatory && !dropoffWithoutDetour) {

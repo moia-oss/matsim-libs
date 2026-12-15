@@ -34,10 +34,15 @@ import org.matsim.contrib.dvrp.schedule.CapacityChangeTask;
 
 import java.util.*;
 
+/**
+ * Picks the vehicle and position with the least additional drive time for a line service chain. A position qualifies if the
+ * vehicle is in service for the whole chain, has the required capacity, carries no passengers there, lies between two departures
+ * (not inside one), and has enough slack for the added time.
+ */
 public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehicleSelectionStrategy {
 
-	private LineServiceInsertionTimeCalculator lineServiceInsertionTimeCalculator;
-	private Network network;
+	private final LineServiceInsertionTimeCalculator lineServiceInsertionTimeCalculator;
+	private final Network network;
 
 	private final DvrpLoad requiredLoad;
 

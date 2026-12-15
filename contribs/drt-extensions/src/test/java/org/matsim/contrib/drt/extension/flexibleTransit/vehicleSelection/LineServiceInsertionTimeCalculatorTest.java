@@ -45,7 +45,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * F1: a line service starts at its first mandatory stop, not before its departure time and at the latest at the latest
+ * A line service starts at its first mandatory stop, not before its departure time and at the latest at the latest
  * departure there; it ends after the scheduled time from the first to the last mandatory stop.
  * <p>
  * Ring route s1 (link 0_1, offset 300 s) → s2 (link 1_2, 600 s) → s3 (link 0_1, 900 s), awaitDeparture=false: the first stop

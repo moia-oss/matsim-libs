@@ -60,11 +60,11 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import com.google.common.collect.ImmutableList;
 
 /**
- * Characterises passenger times at mandatory stops (F3, F8, 15.12.2026).
+ * Characterises passenger times at mandatory stops.
  * <ul>
- * <li>F3: with {@code awaitDeparture=false} the vehicle may leave a mandatory stop before its departure time, but waits for a
+ * <li>With {@code awaitDeparture=false} the vehicle may leave a mandatory stop before its departure time, but waits for a
  * passenger who has booked; with {@code awaitDeparture=true} it waits for the departure time.</li>
- * <li>F8: with {@link FlexibleTransitParams#isLimitTravelTime()}, the latest arrival of a passenger bounds mandatory stops as
+ * <li>With {@link FlexibleTransitParams#isLimitTravelTime()}, the latest arrival of a passenger bounds mandatory stops as
  * on-demand stops, and new requests; without it (default), the insertion ignores it everywhere.</li>
  * </ul>
  */
@@ -78,7 +78,7 @@ class MandatoryStopPassengerTimesTest {
 	private final TransitScheduleFactory f = new TransitScheduleFactoryImpl();
 	private static final Link link = mock(Link.class);
 
-	// F3 ------------------------------------------------------------------------------------------------------------
+	// leaving before the departure time ------------------------------------------------------------------------------------------------------------
 
 	@Test
 	void awaitDepartureFalse_vehicleMayLeaveBeforeTheDepartureTime() {
@@ -101,7 +101,7 @@ class MandatoryStopPassengerTimesTest {
 		assertThat(stop.calcEarliestDepartureTime()).isEqualTo(passengerAtStop + 60);
 	}
 
-	// F8 ------------------------------------------------------------------------------------------------------------
+	// travel time limit ------------------------------------------------------------------------------------------------------------
 
 	@Test
 	void latestArrivalOfAnAlightingPassengerBoundsAMandatoryStopAsAnOnDemandStop() {

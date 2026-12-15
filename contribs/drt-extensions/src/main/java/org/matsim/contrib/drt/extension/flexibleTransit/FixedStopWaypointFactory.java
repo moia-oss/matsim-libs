@@ -25,6 +25,11 @@ import org.matsim.contrib.drt.schedule.DrtStopTask;
 import org.matsim.contrib.dvrp.load.DvrpLoad;
 import org.matsim.contrib.dvrp.load.DvrpLoadType;
 
+/**
+ * Creates {@link FixedStopWaypoint}s for the mandatory stops of a flexible line and delegates all other stops. Without
+ * {@link FlexibleTransitParams#isLimitTravelTime()}, the latest arrival of passengers does not constrain any stop; mandatory stops
+ * are then bounded by the timetable only.
+ */
 class FixedStopWaypointFactory implements StopWaypointFactory {
 
 	private final StopWaypointFactory delegate;

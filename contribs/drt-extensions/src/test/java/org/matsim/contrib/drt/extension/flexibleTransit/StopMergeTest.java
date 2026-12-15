@@ -55,7 +55,7 @@ import org.matsim.core.network.NetworkUtils;
 import org.matsim.pt.transitSchedule.TransitScheduleFactoryImpl;
 
 /**
- * At a mandatory stop a pickup may only be merged into an existing stop task (MILA design note §5d / F12). Index 0 is
+ * At a mandatory stop a pickup may only be merged into an existing stop task. Index 0 is
  * the vehicle's current task: merging is allowed into an ongoing stop, not into a stay (e.g. at the terminus) or a
  * drive. Index {@code i >= 1} is the planned stop {@code i - 1}.
  */

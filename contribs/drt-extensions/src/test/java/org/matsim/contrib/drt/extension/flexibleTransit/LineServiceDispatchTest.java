@@ -38,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
-/** Chains, due times and decisions of the line service dispatch, without vehicle schedules (MOB-1752). */
+/** Chains, due times and decisions of the line service dispatch, without vehicle schedules. */
 class LineServiceDispatchTest {
 
 	private final TransitScheduleFactory f = new TransitScheduleFactoryImpl();

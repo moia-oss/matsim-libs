@@ -26,6 +26,10 @@ import org.matsim.contrib.dynagent.DynAction;
 import org.matsim.contrib.dynagent.DynAgent;
 import org.matsim.core.api.experimental.events.EventsManager;
 
+/**
+ * Wraps the drt action creator: when a vehicle starts a {@link FixedStopTask}, it throws a {@link FixedStopArrivalEvent} and
+ * tells the {@link LineServiceManager} that the stop is reached. The action itself comes from the delegate.
+ */
 class FixedStopActivityCreator implements VrpAgentLogic.DynActionCreator {
 
 	private final VrpAgentLogic.DynActionCreator delegate;

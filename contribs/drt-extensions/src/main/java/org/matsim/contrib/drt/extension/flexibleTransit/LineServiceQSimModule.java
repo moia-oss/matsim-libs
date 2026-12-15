@@ -61,6 +61,11 @@ import org.matsim.core.router.util.TravelTime;
 import org.matsim.pt.transitSchedule.api.TransitSchedule;
 
 
+/**
+ * QSim bindings of a flexible transit mode: the {@link LineServiceManager} that places line services on vehicles, the optimizer
+ * that triggers it, and the replacements of drt components (insertion cost, segment and fleet filters, stop times, schedule
+ * timing) that keep requests within the line's timetable.
+ */
 class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 
 	private final DrtConfigGroup drtCfg;

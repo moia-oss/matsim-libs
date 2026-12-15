@@ -29,6 +29,12 @@ import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
 import org.matsim.contrib.drt.passenger.DrtRequest;
 import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
 
+/**
+ * Insertion cost of a request for a flexible transit mode: waiting and ride time of the new request plus the added delay of the
+ * already accepted pickups behind the insertion point. Rejects insertions where the pickup is later than the latest start time
+ * (only with {@code enforceMaxWait}) or where the arrival or the ride duration exceeds the request's limits (only with
+ * {@link FlexibleTransitParams#isLimitTravelTime()}).
+ */
 class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 
 	private final PassengerStopDurationProvider stopDurationProvider;
