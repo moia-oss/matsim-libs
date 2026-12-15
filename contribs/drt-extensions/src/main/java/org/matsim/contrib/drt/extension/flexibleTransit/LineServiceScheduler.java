@@ -100,8 +100,9 @@ final class LineServiceScheduler {
 			lastStop = recreated;
 		}
 
-		schedule.addTask(taskFactory.createStayTask(vehicle, lastStop.getEndTime(), vehicle.getServiceEndTime(),
-				lastStop.getLink()));
+		// as in drt: a schedule running past the service end ends with a stay of zero length
+		schedule.addTask(taskFactory.createStayTask(vehicle, lastStop.getEndTime(),
+				Math.max(lastStop.getEndTime(), vehicle.getServiceEndTime()), lastStop.getLink()));
 	}
 
 	/** Adds the drive to the first stop, a wait for the departure if early and the fixed stops; returns the last fixed stop. */
@@ -112,8 +113,10 @@ final class LineServiceScheduler {
 
 		Link startLink = linkOf(stops.getFirst());
 		VrpPathWithTravelData pathToService = VrpPaths.calcAndCreatePath(fromLink, startLink, fromTime, router, travelTime);
-		// an ongoing drive is diverted instead of adding a drive task
-		if (schedule.getTasks().getLast() instanceof DriveTask && schedule.getCurrentTask() instanceof DriveTask) {
+		// an ongoing drive is diverted instead of adding a drive task; on its last link it cannot be diverted, then it is driven to
+		// its end (where the vehicle entry starts, as in drt) and the drive to the line follows
+		if (schedule.getTasks().getLast() instanceof DriveTask && schedule.getCurrentTask() instanceof DriveTask
+				&& ((OnlineDriveTaskTracker)schedule.getCurrentTask().getTaskTracker()).getDiversionPoint() != null) {
 			((OnlineDriveTaskTracker)schedule.getCurrentTask().getTaskTracker()).divertPath(pathToService);
 		} else {
 			schedule.addTask(taskFactory.createDriveTask(vehicle, pathToService, DrtDriveTask.TYPE));

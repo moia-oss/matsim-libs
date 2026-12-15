@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.matsim.api.core.v01.events.Event;
 import org.matsim.contrib.dvrp.tracker.OnlineDriveTaskTracker;
+import org.matsim.contrib.dvrp.util.LinkTimePair;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
@@ -216,6 +218,7 @@ class LineServiceManagerCharacterizationTest {
 		s.nextTask(); // rebalancing drive is the current task
 		// diversion right at the start of the drive; applies the new path like OnlineDriveTaskTrackerImpl
 		OnlineDriveTaskTracker tracker = mock(OnlineDriveTaskTracker.class);
+		when(tracker.getDiversionPoint()).thenReturn(new LinkTimePair(link("0_1"), now));
 		doAnswer(invocation -> {
 			VrpPathWithTravelData newSubPath = invocation.getArgument(0);
 			rebalancing.pathDiverted(new DivertedVrpPath(path, newSubPath, 0), newSubPath.getArrivalTime());

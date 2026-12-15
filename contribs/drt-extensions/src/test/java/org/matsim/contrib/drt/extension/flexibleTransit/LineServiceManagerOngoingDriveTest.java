@@ -6,6 +6,8 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -170,6 +172,80 @@ class LineServiceManagerOngoingDriveTest {
 		assertThat(onDemandStops.getFirst().getBeginTime()).isGreaterThan(lineStops.getLast().getEndTime());
 	}
 
+	/**
+	 * Counter-check, logic review finding 2: the vehicle is on the last link of its drive, no diversion is possible
+	 * ({@code getDiversionPoint() == null}). Before, the drive was diverted anyway (NullPointerException in the real tracker).
+	 * Now it is driven to its end, and the drive to the line start follows.
+	 */
+	@Test
+	void ongoingDriveOnItsLastLink_isFinished_driveToTheLineFollows() {
+		Link depot = link("0_1");
+		DvrpVehicle vehicle = createVehicle(depot, SERVICE_END);
+		Schedule schedule = vehicle.getSchedule();
+		schedule.addTask(taskFactory.createStayTask(vehicle, 0, NOW, depot));
+		schedule.nextTask();
+		Link firstStopLink = link("2_3");
+		DrtDriveTask drive = taskFactory.createDriveTask(vehicle,
+				VrpPaths.calcAndCreatePath(depot, firstStopLink, NOW, router, travelTime), DrtDriveTask.TYPE);
+		schedule.addTask(drive);
+		DrtStopTask firstStop = taskFactory.createStopTask(vehicle, drive.getEndTime(), drive.getEndTime() + 60, firstStopLink);
+		schedule.addTask(firstStop);
+		schedule.addTask(taskFactory.createStayTask(vehicle, firstStop.getEndTime(), SERVICE_END, firstStopLink));
+		schedule.nextTask();
+
+		OnlineDriveTaskTracker tracker = mock(OnlineDriveTaskTracker.class);
+		when(tracker.getDiversionPoint()).thenReturn(null);
+		doThrow(new NullPointerException("no diversion point")).when(tracker).divertPath(any());
+		drive.initTaskTracker(tracker);
+		// as VehicleDataEntryFactoryImpl without a diversion point: the vehicle starts at the end of its drive
+		VehicleEntry entry = new VehicleEntry(vehicle,
+				new Waypoint.Start(drive, firstStopLink, drive.getEndTime(), loadType.getEmptyLoad()),
+				com.google.common.collect.ImmutableList.of(new StopWaypointImpl(firstStop, loadType.getEmptyLoad(), loadType, false)),
+				new double[] { 0, 0, 0 }, List.of(0.), NOW);
+
+		manager(vehicle, entry).doSimStep(NOW);
+
+		verify(tracker, never()).divertPath(any());
+		assertThat(drive.getPath().getToLink()).isEqualTo(firstStopLink);
+		Task next = schedule.getTasks().get(drive.getTaskIdx() + 1);
+		assertThat(next).isInstanceOf(DrtDriveTask.class);
+		assertThat(((DrtDriveTask) next).getPath().getFromLink()).isEqualTo(firstStopLink);
+		assertThat(((DrtDriveTask) next).getPath().getToLink()).isEqualTo(link("3_4"));
+		assertThat(next.getBeginTime()).isEqualTo(drive.getEndTime());
+	}
+
+	/**
+	 * Counter-check, logic review finding 3: the line service ends after the service end of the vehicle (the vehicle selection
+	 * refuses that, a strategy may not). Before, the final stay began after its end; now it begins and ends with the last stop.
+	 */
+	@Test
+	void finalStay_neverEndsBeforeItBegins() {
+		Link depot = link("0_1");
+		DvrpVehicle vehicle = createVehicle(depot, LINE_DEPARTURE + 100); // the line runs until LINE_DEPARTURE + 300
+		Schedule schedule = vehicle.getSchedule();
+		schedule.addTask(taskFactory.createStayTask(vehicle, 0, LINE_DEPARTURE + 100, depot));
+		schedule.nextTask();
+		VehicleEntry entry = new VehicleEntry(vehicle,
+				new Waypoint.Start(schedule.getCurrentTask(), depot, NOW, loadType.getEmptyLoad()),
+				com.google.common.collect.ImmutableList.of(), new double[] { 0, 0 }, List.of(), NOW);
+
+		manager(vehicle, entry).doSimStep(NOW);
+
+		Task last = schedule.getTasks().getLast();
+		assertThat(last).isInstanceOf(DrtStayTask.class);
+		assertThat(last.getEndTime()).isGreaterThanOrEqualTo(last.getBeginTime());
+		assertThat(last.getBeginTime()).isEqualTo(schedule.getTasks().get(last.getTaskIdx() - 1).getEndTime());
+	}
+
+	private LineServiceManager manager(DvrpVehicle vehicle, VehicleEntry entry) {
+		Fleet fleet = () -> com.google.common.collect.ImmutableMap.of(vehicle.getId(), vehicle);
+		FlexibleTransitVehicleSelectionStrategy insertAtIndexZero = (now, entries, chain) -> Optional.of(
+				new FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion(entries.get(vehicle.getId()), 0, 0));
+		return new LineServiceManager(createTransitSchedule(), insertAtIndexZero, network, travelTime, router, pool,
+				(v, now) -> v == vehicle ? entry : null, fleet, mock(EventsManager.class), taskFactory,
+				FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME, "drt");
+	}
+
 	private static OnlineDriveTaskTracker mockTracker(DrtDriveTask drive, VrpPathWithTravelData originalPath,
 			LinkTimePair diversionPoint) {
 		OnlineDriveTaskTracker tracker = mock(OnlineDriveTaskTracker.class);
@@ -186,13 +262,17 @@ class LineServiceManagerOngoingDriveTest {
 	}
 
 	private DvrpVehicle createVehicle(Link depot) {
+		return createVehicle(depot, SERVICE_END);
+	}
+
+	private DvrpVehicle createVehicle(Link depot, double serviceEnd) {
 		FleetSpecificationImpl fleetSpecification = new FleetSpecificationImpl();
 		fleetSpecification.addVehicleSpecification(ImmutableDvrpVehicleSpecification.newBuilder()
 				.id(Id.create("v1", DvrpVehicle.class))
 				.startLinkId(depot.getId())
 				.capacity(8)
 				.serviceBeginTime(0)
-				.serviceEndTime(SERVICE_END)
+				.serviceEndTime(serviceEnd)
 				.build());
 		return Fleets.createDefaultFleet(fleetSpecification, s -> depot).getVehicles().values().iterator().next();
 	}
