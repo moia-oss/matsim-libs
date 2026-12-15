@@ -41,6 +41,9 @@ import com.google.common.collect.ImmutableList;
  */
 class SegmentFilterTest {
 
+	/** Latest departure of every planned mandatory stop; a request starting later cannot join it. */
+	private static final double STOP_LATEST_DEPARTURE = 1000;
+
 	private final IntegerLoadType loadType = new IntegerLoadType("passengers");
 	private final TransitScheduleFactory f = new TransitScheduleFactoryImpl();
 	private final Link depot = link("depot"), noStop = link("noStop");
@@ -52,6 +55,7 @@ class SegmentFilterTest {
 			List.of(m0Stop, onDemand(o1), m1Stop, m2Stop, onDemand(o2))));
 
 	private final Map<TransitStopFacility, Link> links = new LinkedHashMap<>();
+	private double requestEarliestStart = 0;
 
 	@Test
 	void onDemandStopBetweenItsSegmentStops_isAllowed() {
@@ -80,11 +84,40 @@ class SegmentFilterTest {
 	}
 
 	@Test
-	void mandatoryStopOnlyWithoutDetour() {
+	void mandatoryStopOnlyIntoItsStopTask() {
 		// boarding at m1 after m0 would be a detour (no merge into the m1 stop)
 		assertThat(allows(StopFlexibility.stopNetwork, m1, m2, 1, 3, m0Stop, m1Stop, m2Stop)).isFalse();
 		// boarding right after the m1 stop
 		assertThat(allows(StopFlexibility.stopNetwork, m1, m2, 2, 3, m0Stop, m1Stop, m2Stop)).isTrue();
+	}
+
+	/**
+	 * Counter-check F12: boarding at a mandatory stop only into its stop task. Here the m1 stop task ends before the request may
+	 * start, so the scheduler would add a new stop at m1; before, this was allowed because the previous waypoint is on the link.
+	 */
+	@Test
+	void mandatoryStop_noNewStopTask() {
+		requestEarliestStart = STOP_LATEST_DEPARTURE + 1;
+		double cost = cost(StopFlexibility.stopNetwork, schedule(), spec, request(link(m1), link(m2)), 2, 3,
+				m0Stop, m1Stop, m2Stop);
+		assertThat(cost).isEqualTo(InsertionCostCalculator.INFEASIBLE_SOLUTION_COST);
+	}
+
+	/**
+	 * Counter-check: alighting into the last stop of a departure whose chained departure starts on the same link. Before, a
+	 * mandatory stop next on the same link refused every insertion right before it.
+	 */
+	@Test
+	void alightingAtTheLastStop_beforeAChainedDepartureOnTheSameLink() {
+		TransitStopFacility a = facility("loopA"), b = facility("loopB");
+		TransitRouteStop aFirst = mandatory(a), bStop = mandatory(b), aLast = mandatory(a);
+		FlexRouteSpec loop = FlexRouteSpec.of(route("loop", List.of(aFirst, bStop, aLast)));
+		TransitSchedule schedule = f.createTransitSchedule();
+		List.of(a, b).forEach(schedule::addStopFacility);
+
+		// [noStop →] b, aLast [→ a], aFirst (chained departure)
+		double cost = cost(StopFlexibility.stopNetwork, schedule, loop, request(noStop, link(a)), 0, 2, bStop, aLast, aFirst);
+		assertThat(cost).isEqualTo(42.);
 	}
 
 	@Test
@@ -224,6 +257,8 @@ class SegmentFilterTest {
 		FixedStopTask task = mock(FixedStopTask.class);
 		when(task.getStop()).thenReturn(stop);
 		Link link = link(stop.getStopFacility()); // outside when(): creates a mock itself
+		when(task.getLink()).thenReturn(link);
+		when(task.calcLatestDepartureTime()).thenReturn(STOP_LATEST_DEPARTURE);
 		FixedStopWaypoint waypoint = mock(FixedStopWaypoint.class);
 		when(waypoint.getTask()).thenReturn(task);
 		when(waypoint.getLink()).thenReturn(link);
@@ -240,7 +275,7 @@ class SegmentFilterTest {
 		DrtRequest request = mock(DrtRequest.class);
 		when(request.getFromLink()).thenReturn(from);
 		when(request.getToLink()).thenReturn(to);
-		when(request.getEarliestStartTime()).thenReturn(0.);
+		when(request.getEarliestStartTime()).thenReturn(requestEarliestStart);
 		when(request.getLoad()).thenReturn(loadType.fromInt(1));
 		return request;
 	}

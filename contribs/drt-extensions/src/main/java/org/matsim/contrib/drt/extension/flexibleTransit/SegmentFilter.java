@@ -24,8 +24,9 @@ import java.util.Map;
  * allowed if one of them allows it.
  * <ul>
  * <li>{@link StopFlexibility#none}: boarding and alighting only into stop tasks already planned on the request's links.</li>
- * <li>{@link StopFlexibility#stopNetwork} and {@link StopFlexibility#segments}: at a mandatory stop only without detour; at an
- * on-demand stop only within one of its segments. A segment opened by mandatory stop {@code k} lies between the mandatory stops
+ * <li>{@link StopFlexibility#stopNetwork} and {@link StopFlexibility#segments}: at a mandatory stop no new stop task (boarding
+ * into an existing stop task as with {@code none}, alighting into the stop task right before); at an on-demand stop only within
+ * one of its segments. A segment opened by mandatory stop {@code k} lies between the mandatory stops
  * with index {@code k} and {@code k + 1} in the route (the open segment: up to index 0 of the chained departure). Mandatory
  * stops already served (or after the end of the plan) are not checked. With {@code stopNetwork}, stops on no segment may be used
  * anywhere; with {@code segments}, they are refused.</li>
@@ -73,18 +74,14 @@ final class SegmentFilter {
 		boolean pickupMandatory = pickupStops.stream().anyMatch(stop -> spec.isMandatory(stop.getId()));
 		boolean dropoffMandatory = dropoffStops.stream().anyMatch(stop -> spec.isMandatory(stop.getId()));
 
-		// TODO (MOB-1751, F12): boarding at a mandatory stop only as a merge into an existing stop task (StopMerge), as with
-		//  none; changes the Kelheim baseline (19 of 148 rides), so done in a separate step
-		if (pickupMandatory && !pickupWithoutDetour || dropoffMandatory && !dropoffWithoutDetour) {
+		// at a mandatory stop no new stop task: boarding only into an existing one (as the scheduler merges it, F12), alighting
+		// only into the stop task right before (the scheduler merges it then)
+		if (pickupMandatory && !StopMerge.pickupMergesIntoExistingStop(request, pickup, insertion.vehicleEntry)
+			|| dropoffMandatory && !dropoffWithoutDetour) {
 			return false;
 		}
 		if (pickupMandatory && dropoffMandatory) {
 			return true;
-		}
-		// no new stop right before a mandatory stop on the same link, e.g. while the vehicle waits at the first stop of its
-		// line service; F12 will replace this by the merge rule above
-		if (nextIsMandatoryStopOnSameLink(pickup) || nextIsMandatoryStopOnSameLink(dropoff)) {
-			return false;
 		}
 
 		VehicleEntry entry = insertion.vehicleEntry;
@@ -147,11 +144,6 @@ final class SegmentFilter {
 	/** Position in the route; chained departures run the same route (see {@link FlexSchedule}), so one spec fits all. */
 	private static int indexOf(FlexRouteSpec spec, FixedStopWaypoint waypoint) {
 		return spec.mandatoryIndexOf(((FixedStopTask) waypoint.getTask()).getStop());
-	}
-
-	private static boolean nextIsMandatoryStopOnSameLink(InsertionPoint point) {
-		return point.nextWaypoint instanceof FixedStopWaypoint
-			&& point.nextWaypoint.getLink().equals(point.newWaypoint.getLink());
 	}
 
 	private static FixedStopWaypoint lastMandatoryStop(VehicleEntry entry, int from, int to) {
