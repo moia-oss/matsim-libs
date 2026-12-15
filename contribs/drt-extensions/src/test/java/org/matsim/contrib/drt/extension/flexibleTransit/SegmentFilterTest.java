@@ -51,8 +51,8 @@ class SegmentFilterTest {
 	private final TransitStopFacility m0 = facility("m0"), m1 = facility("m1"), m2 = facility("m2");
 	private final TransitStopFacility o1 = facility("o1"), o2 = facility("o2"), free = facility("free");
 	private final TransitRouteStop m0Stop = mandatory(m0), m1Stop = mandatory(m1), m2Stop = mandatory(m2);
-	private final FlexRouteSpec spec = FlexRouteSpec.of(route("r",
-			List.of(m0Stop, onDemand(o1), m1Stop, m2Stop, onDemand(o2))));
+	private final List<FlexRouteSpec> specs = new ArrayList<>();
+	private final FlexRouteSpec spec = spec(route("r", List.of(m0Stop, onDemand(o1), m1Stop, m2Stop, onDemand(o2))));
 
 	private final Map<TransitStopFacility, Link> links = new LinkedHashMap<>();
 	private double requestEarliestStart = 0;
@@ -111,7 +111,7 @@ class SegmentFilterTest {
 	void alightingAtTheLastStop_beforeAChainedDepartureOnTheSameLink() {
 		TransitStopFacility a = facility("loopA"), b = facility("loopB");
 		TransitRouteStop aFirst = mandatory(a), bStop = mandatory(b), aLast = mandatory(a);
-		FlexRouteSpec loop = FlexRouteSpec.of(route("loop", List.of(aFirst, bStop, aLast)));
+		FlexRouteSpec loop = spec(route("loop", List.of(aFirst, bStop, aLast)));
 		TransitSchedule schedule = f.createTransitSchedule();
 		List.of(a, b).forEach(schedule::addStopFacility);
 
@@ -175,7 +175,7 @@ class SegmentFilterTest {
 		TransitStopFacility a = facility("a"), b = facility("b"), c = facility("c");
 		TransitStopFacility o1x = facility("o1x"), o2x = facility("o2x");
 		TransitRouteStop aFirst = mandatory(a), bStop = mandatory(b), aSecond = mandatory(a), cStop = mandatory(c);
-		FlexRouteSpec eight = FlexRouteSpec.of(route("eight",
+		FlexRouteSpec eight = spec(route("eight",
 				List.of(aFirst, onDemand(o1x), bStop, aSecond, onDemand(o2x), cStop)));
 		TransitSchedule schedule = f.createTransitSchedule();
 		List.of(a, b, c, o1x, o2x).forEach(schedule::addStopFacility);
@@ -191,11 +191,33 @@ class SegmentFilterTest {
 		assertThat(rightSegment).isEqualTo(42.);
 	}
 
+	/**
+	 * Counter-check, departures of two routes one after the other (r, then s): r m0 m1 m2 [open segment o2], s n0 p1 n1. Before,
+	 * the whole plan was judged by the route of the first departure.
+	 */
+	@Test
+	void secondRouteInThePlan_isJudgedByItsOwnRoute() {
+		TransitStopFacility n0 = facility("n0"), p1 = facility("p1"), n1 = facility("n1");
+		TransitRouteStop n0Stop = mandatory(n0), n1Stop = mandatory(n1);
+		spec(route("s", List.of(n0Stop, onDemand(p1), n1Stop)));
+		TransitSchedule schedule = schedule();
+		List.of(n0, p1, n1).forEach(schedule::addStopFacility);
+		TransitRouteStop[] plan = {m0Stop, m1Stop, m2Stop, n0Stop, n1Stop};
+
+		// on-demand stop p1 of s, between n0 and n1 (segments): was refused, r has no segment for p1
+		assertThat(cost(StopFlexibility.segments, schedule, spec, request(link(p1), link(n1)), 4, 5, plan)).isEqualTo(42.);
+		// open segment of r towards the departure of s: was refused, n0 is not in r
+		assertThat(cost(StopFlexibility.segments, schedule, spec, request(link(o2), link(n0)), 3, 4, plan)).isEqualTo(42.);
+		// mandatory stop n1 of s, boarding with a detour before n0 (stopNetwork): was allowed as a stop on no segment of r
+		assertThat(cost(StopFlexibility.stopNetwork, schedule, spec, request(link(n1), noStop), 3, 3, plan))
+				.isEqualTo(InsertionCostCalculator.INFEASIBLE_SOLUTION_COST);
+	}
+
 	@Test
 	void mandatoryIndexOf_comparesTheRouteStop() {
 		TransitStopFacility a = facility("a2"), b = facility("b2");
 		TransitRouteStop aFirst = mandatory(a), bStop = mandatory(b), aSecond = mandatory(a);
-		FlexRouteSpec eight = FlexRouteSpec.of(route("eight2", List.of(aFirst, bStop, aSecond)));
+		FlexRouteSpec eight = spec(route("eight2", List.of(aFirst, bStop, aSecond)));
 		assertThat(eight.mandatoryIndexOf(aFirst)).isEqualTo(0);
 		assertThat(eight.mandatoryIndexOf(aSecond)).isEqualTo(2);
 		assertThat(eight.mandatoryIndexOf(mandatory(a))).isEqualTo(-1);
@@ -256,6 +278,10 @@ class SegmentFilterTest {
 	private FixedStopWaypoint waypoint(TransitRouteStop stop) {
 		FixedStopTask task = mock(FixedStopTask.class);
 		when(task.getStop()).thenReturn(stop);
+		FlexRouteSpec routeSpec = specs.stream().filter(sp -> sp.mandatoryIndexOf(stop) >= 0).findFirst().orElseThrow();
+		LineService service = mock(LineService.class);
+		when(service.getSpec()).thenReturn(routeSpec);
+		when(task.getLineService()).thenReturn(service);
 		Link link = link(stop.getStopFacility()); // outside when(): creates a mock itself
 		when(task.getLink()).thenReturn(link);
 		when(task.calcLatestDepartureTime()).thenReturn(STOP_LATEST_DEPARTURE);
@@ -278,6 +304,13 @@ class SegmentFilterTest {
 		when(request.getEarliestStartTime()).thenReturn(requestEarliestStart);
 		when(request.getLoad()).thenReturn(loadType.fromInt(1));
 		return request;
+	}
+
+	/** Specs are registered so that each mandatory stop of a plan finds the route of its departure. */
+	private FlexRouteSpec spec(TransitRoute route) {
+		FlexRouteSpec routeSpec = FlexRouteSpec.of(route);
+		specs.add(routeSpec);
+		return routeSpec;
 	}
 
 	private TransitRoute route(String id, List<TransitRouteStop> stops) {

@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * Decides whether an insertion respects the line of the vehicle, independent of its costs. Requests only carry links, so a
@@ -68,11 +70,19 @@ final class SegmentFilter {
 				&& pickupWithoutDetour && dropoffWithoutDetour;
 		}
 
-		FlexRouteSpec spec = lineService.getSpec();
+		// each stop is judged by the line services of the mandatory stops around it: the plan may hold departures of different
+		// routes one after the other
+		VehicleEntry entry = insertion.vehicleEntry;
+		int end = entry.stops.size();
+		FixedStopWaypoint prevOfPickup = lastMandatoryStop(entry, 0, pickup.index);
+		FixedStopWaypoint nextOfPickup = firstMandatoryStop(entry, pickup.index, end);
+		FixedStopWaypoint prevOfDropoff = lastMandatoryStop(entry, 0, dropoff.index);
+		FixedStopWaypoint nextOfDropoff = firstMandatoryStop(entry, dropoff.index, end);
+
 		List<TransitStopFacility> pickupStops = stopsAt(pickup.newWaypoint.getLink().getId());
 		List<TransitStopFacility> dropoffStops = stopsAt(dropoff.newWaypoint.getLink().getId());
-		boolean pickupMandatory = pickupStops.stream().anyMatch(stop -> spec.isMandatory(stop.getId()));
-		boolean dropoffMandatory = dropoffStops.stream().anyMatch(stop -> spec.isMandatory(stop.getId()));
+		boolean pickupMandatory = isMandatory(pickupStops, prevOfPickup, nextOfPickup, lineService);
+		boolean dropoffMandatory = isMandatory(dropoffStops, prevOfDropoff, nextOfDropoff, lineService);
 
 		// at a mandatory stop no new stop task: boarding only into an existing one (as the scheduler merges it, F12), alighting
 		// only into the stop task right before (the scheduler merges it then)
@@ -84,14 +94,13 @@ final class SegmentFilter {
 			return true;
 		}
 
-		VehicleEntry entry = insertion.vehicleEntry;
-		FixedStopWaypoint beforePickup = lastMandatoryStop(entry, 0, pickup.index);
 		FixedStopWaypoint afterPickup = firstMandatoryStop(entry, pickup.index, dropoff.index);
 		FixedStopWaypoint beforeDropoff = lastMandatoryStop(entry, pickup.index, dropoff.index);
-		FixedStopWaypoint afterDropoff = firstMandatoryStop(entry, dropoff.index, entry.stops.size());
 
-		return stopAllowed(spec, pickupStops, pickupMandatory, beforePickup, afterPickup)
-			&& stopAllowed(spec, dropoffStops, dropoffMandatory, beforeDropoff, afterDropoff);
+		return stopAllowed(segmentSpec(prevOfPickup, nextOfPickup, lineService), pickupStops, pickupMandatory, prevOfPickup,
+				afterPickup)
+			&& stopAllowed(segmentSpec(prevOfDropoff, nextOfDropoff, lineService), dropoffStops, dropoffMandatory, beforeDropoff,
+				nextOfDropoff);
 	}
 
 	/**
@@ -125,7 +134,7 @@ final class SegmentFilter {
 				return true;
 			}
 			for (Segment segment : segments) {
-				if (fits(spec, segment, before, after)) {
+				if (fits(segment, before, after)) {
 					return true;
 				}
 			}
@@ -133,17 +142,39 @@ final class SegmentFilter {
 		return false;
 	}
 
-	/** A missing mandatory stop before (after) the boarding or alighting fits any segment start (end). */
-	static boolean fits(FlexRouteSpec spec, Segment segment, FixedStopWaypoint before, FixedStopWaypoint after) {
+	/**
+	 * A missing mandatory stop before (after) the boarding or alighting fits any segment start (end). Each mandatory stop is
+	 * located in the route of its own departure, so that the open segment also leads to a departure of another route.
+	 */
+	static boolean fits(Segment segment, FixedStopWaypoint before, FixedStopWaypoint after) {
 		int endIndex = segment.isOpenEnd() ? 0 : segment.fromIndex() + 1;
-		boolean startFits = before == null || indexOf(spec, before) == segment.fromIndex();
-		boolean endFits = after == null || indexOf(spec, after) == endIndex;
+		boolean startFits = before == null || indexOf(before) == segment.fromIndex();
+		boolean endFits = after == null || indexOf(after) == endIndex;
 		return startFits && endFits;
 	}
 
-	/** Position in the route; chained departures run the same route (see {@link FlexSchedule}), so one spec fits all. */
-	private static int indexOf(FlexRouteSpec spec, FixedStopWaypoint waypoint) {
-		return spec.mandatoryIndexOf(((FixedStopTask) waypoint.getTask()).getStop());
+	private static int indexOf(FixedStopWaypoint waypoint) {
+		return specOf(waypoint).mandatoryIndexOf(((FixedStopTask) waypoint.getTask()).getStop());
+	}
+
+	private static FlexRouteSpec specOf(FixedStopWaypoint waypoint) {
+		return ((FixedStopTask) waypoint.getTask()).getLineService().getSpec();
+	}
+
+	/** Mandatory for the departure before or after the stop; the given line service only if the plan has no mandatory stop. */
+	private static boolean isMandatory(List<TransitStopFacility> stops, FixedStopWaypoint before, FixedStopWaypoint after,
+									   LineService lineService) {
+		List<FlexRouteSpec> specs = before == null && after == null ? List.of(lineService.getSpec())
+			: Stream.of(before, after).filter(Objects::nonNull).map(SegmentFilter::specOf).toList();
+		return stops.stream().anyMatch(stop -> specs.stream().anyMatch(spec -> spec.isMandatory(stop.getId())));
+	}
+
+	/** Segments are opened by the mandatory stop before; before the first mandatory stop of the plan, by the route ahead. */
+	private static FlexRouteSpec segmentSpec(FixedStopWaypoint before, FixedStopWaypoint after, LineService lineService) {
+		if (before != null) {
+			return specOf(before);
+		}
+		return after != null ? specOf(after) : lineService.getSpec();
 	}
 
 	private static FixedStopWaypoint lastMandatoryStop(VehicleEntry entry, int from, int to) {

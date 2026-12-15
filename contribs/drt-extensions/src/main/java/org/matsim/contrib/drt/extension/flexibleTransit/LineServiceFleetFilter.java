@@ -34,8 +34,8 @@ final class LineServiceFleetFilter implements RequestFleetFilter {
 				if (services == null) {
 					return false;
 				}
-				LineService current = services.peek();
-				return current == null || segmentFilter.serves(request, current.getSpec());
+				// any departure the vehicle runs, they may belong to different routes
+				return services.isEmpty() || services.stream().anyMatch(service -> segmentFilter.serves(request, service.getSpec()));
 			})
 			.toList();
 	}

@@ -57,6 +57,25 @@ class LineServiceFleetFilterTest {
 		assertThat(filter(StopFlexibility.segments).filter(request(m0, other), fleet, 0)).isEmpty();
 	}
 
+	/** Counter-check: a vehicle runs a departure of r, then one of a route serving "other". Before, only the first counted. */
+	@Test
+	void segments_keepsAVehicleWhoseLaterDepartureServesTheRequest() {
+		FlexRouteSpec toOther = FlexRouteSpec.of(f.createTransitRoute(Id.create("s", TransitRoute.class), null,
+				List.of(stop(m0), stop(other)), "flex"));
+		LineService first = mock(LineService.class), second = mock(LineService.class);
+		when(first.getSpec()).thenReturn(line);
+		when(second.getSpec()).thenReturn(toOther);
+		TransitSchedule schedule = f.createTransitSchedule();
+		List.of(m0, m1, other).forEach(schedule::addStopFacility);
+		Map<Id<DvrpVehicle>, Queue<LineService>> active = Map.of(this.first.vehicle.getId(),
+				new LinkedList<>(List.of(first, second)));
+		LineServiceManager manager = mock(LineServiceManager.class);
+		when(manager.getActiveLineServiceVehicles()).thenReturn(active);
+		LineServiceFleetFilter filter = new LineServiceFleetFilter(manager, new SegmentFilter(StopFlexibility.segments, schedule));
+
+		assertThat(filter.filter(request(m0, other), fleet, 0)).containsExactly(this.first);
+	}
+
 	// ---------------------------------------------------------------------------------------------------------------
 
 	private LineServiceFleetFilter filter(StopFlexibility flexibility) {
