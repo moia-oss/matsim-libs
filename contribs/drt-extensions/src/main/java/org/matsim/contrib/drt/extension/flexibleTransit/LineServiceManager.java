@@ -297,11 +297,10 @@ public class LineServiceManager {
          * Event
          * ================================================================
          */
-//		//TODO mode is hardcoded
         eventsManager.processEvent(
                 new LineServiceScheduledEvent(
                         now,
-                        "drt",
+                        mode,
                         vehicleEntry.vehicle.getId(),
                         chain.service().getLine().getId(),
                         chain.service().getRoute().getId(),

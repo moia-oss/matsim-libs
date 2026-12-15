@@ -20,6 +20,7 @@ public class LineServiceScheduledEvent extends Event {
     private final double departureTime;
 
     public static final String ATTRIBUTE_VEHICLE_ID = "vehicle";
+    public static final String ATTRIBUTE_MODE = "mode";
     public static final String ATTRIBUTE_LINE_ID = "line";
     public static final String ATTRIBUTE_ROUTE_ID = "route";
     public static final String ATTRIBUTE_DEPARTURE_TIME = "departureTime";
@@ -62,6 +63,7 @@ public class LineServiceScheduledEvent extends Event {
 
     public Map<String, String> getAttributes() {
         Map<String, String> attr = super.getAttributes();
+        attr.put(ATTRIBUTE_MODE, mode);
         attr.put(ATTRIBUTE_VEHICLE_ID, "" + this.vehicleId);
         attr.put(ATTRIBUTE_LINE_ID, "" + this.transitLineId);
         attr.put(ATTRIBUTE_ROUTE_ID, "" + this.transitRouteId);

@@ -11,6 +11,7 @@ import java.util.Map;
 public class LineServiceCancelledEvent extends Event {
 
 	public static final String EVENT_TYPE = "Flexible line service cancelled";
+	public static final String ATTRIBUTE_MODE = "mode";
 	public static final String ATTRIBUTE_LINE_ID = "line";
 	public static final String ATTRIBUTE_ROUTE_ID = "route";
 	public static final String ATTRIBUTE_DEPARTURE_TIME = "departureTime";
@@ -64,6 +65,7 @@ public class LineServiceCancelledEvent extends Event {
 	@Override
 	public Map<String, String> getAttributes() {
 		Map<String, String> attr = super.getAttributes();
+		attr.put(ATTRIBUTE_MODE, mode);
 		attr.put(ATTRIBUTE_LINE_ID, "" + transitLineId);
 		attr.put(ATTRIBUTE_ROUTE_ID, "" + transitRouteId);
 		attr.put(ATTRIBUTE_DEPARTURE_TIME, "" + departureTime);

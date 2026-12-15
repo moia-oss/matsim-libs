@@ -179,6 +179,28 @@ class LineServiceManagerCharacterizationTest {
 		verify(events, times(1)).processEvent(any());
 	}
 
+	/** The events carry the mode of the line service, also in their attributes (written to the events file). */
+	@Test
+	void eventsCarryTheMode() {
+		DvrpVehicle vehicle = idleVehicle(link("0_1"));
+		FlexibleTransitVehicleSelectionStrategy select = (now, entries, chain) -> Optional.of(
+				new FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion(entries.get(vehicle.getId()), 0, 0));
+		EventsManager events = mock(EventsManager.class);
+		LineServiceManager manager = new LineServiceManager(schedule(List.of(new Dep("d1", 7200, null))), select, network,
+				travelTime, router, pool, this::entryOf, fleetOf(vehicle), events, taskFactory, LEAD, "flexMode");
+
+		manager.doSimStep(7200 - LEAD);
+
+		ArgumentCaptor<Event> captor = ArgumentCaptor.forClass(Event.class);
+		verify(events).processEvent(captor.capture());
+		assertThat(captor.getValue()).isInstanceOfSatisfying(LineServiceScheduledEvent.class, e -> {
+			assertThat(e.getMode()).isEqualTo("flexMode");
+			assertThat(e.getAttributes()).containsEntry(LineServiceScheduledEvent.ATTRIBUTE_MODE, "flexMode");
+		});
+		assertThat(new LineServiceCancelledEvent(0, "flexMode", null, null, 0, 1).getAttributes())
+				.containsEntry(LineServiceCancelledEvent.ATTRIBUTE_MODE, "flexMode");
+	}
+
 	/** Vehicle without stops but driving (e.g. rebalancing): the drive is diverted to the line start (F4, fixed in MOB-1752). */
 	@Test
 	void vehicleDrivingWithoutStops_driveIsDiverted() {
