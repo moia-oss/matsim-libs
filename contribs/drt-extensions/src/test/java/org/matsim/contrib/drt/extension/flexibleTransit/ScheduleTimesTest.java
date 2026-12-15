@@ -117,7 +117,7 @@ class ScheduleTimesTest {
 		Fleet fleet = com.google.common.collect.ImmutableMap::<Id<DvrpVehicle>, DvrpVehicle>of;
 
 		assertThatThrownBy(() -> new LineServiceManager(schedule, none, network, null, null, pool, (v, now) -> null,
-				fleet, mock(EventsManager.class), null)).isInstanceOf(IllegalArgumentException.class)
+				fleet, mock(EventsManager.class), null, 0, "drt")).isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("starts with on-demand stop").hasMessageContaining("s1");
 	}
 

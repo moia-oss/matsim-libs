@@ -5,7 +5,7 @@ import com.google.common.base.Verify;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.drt.extension.flexibleTransit.LineService;
-import org.matsim.contrib.drt.extension.flexibleTransit.LineServiceManager;
+import org.matsim.contrib.drt.extension.flexibleTransit.LineServiceChain;
 import org.matsim.contrib.drt.optimizer.StopWaypoint;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
@@ -47,7 +47,7 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
     }
 
     @Override
-    public Optional<LineServiceInsertion> selectVehicle(double now, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries, LineServiceManager.LineServiceChain serviceChain) {
+    public Optional<LineServiceInsertion> selectVehicle(double now, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries, LineServiceChain serviceChain) {
         List<LineService> allChainedServices = serviceChain.allServices();
         Verify.verify(!allChainedServices.isEmpty());
 

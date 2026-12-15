@@ -52,7 +52,7 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 class LineServiceManagerOnTimeArrivalTest {
 
 	private static final double LINE_DEPARTURE = 7200;
-	private static final double NOW = LINE_DEPARTURE - LineServiceManager.DEFAULT_LEAD_TIME_S;
+	private static final double NOW = LINE_DEPARTURE - FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME;
 	private static final double SERVICE_END = 30 * 3600;
 
 	private final IntegerLoadType loadType = new IntegerLoadType("passengers");
@@ -90,7 +90,7 @@ class LineServiceManagerOnTimeArrivalTest {
 
 		LineServiceManager manager = new LineServiceManager(createTransitSchedule(driveTime), insertAtIndexZero,
 				network, travelTime, router, pool, (v, now) -> v == vehicle ? entry : null, fleet,
-				mock(EventsManager.class), taskFactory);
+				mock(EventsManager.class), taskFactory, FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME, "drt");
 
 		manager.doSimStep(NOW);
 

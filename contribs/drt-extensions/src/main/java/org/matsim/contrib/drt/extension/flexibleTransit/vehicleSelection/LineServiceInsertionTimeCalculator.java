@@ -71,7 +71,7 @@ public class LineServiceInsertionTimeCalculator {
 
             /*
              * A service starts at its first mandatory stop: not before the departure time (the vehicle waits there, as in
-             * LineServiceManager.addLineService), and at the latest at the latest departure of that stop (F1). Its end is
+             * LineServiceScheduler.addLineService), and at the latest at the latest departure of that stop (F1). Its end is
              * then the start plus the scheduled time from the first to the last mandatory stop.
              */
             double departureTime = service.getDeparture().getDepartureTime();

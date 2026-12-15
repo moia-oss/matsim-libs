@@ -60,16 +60,13 @@ class LineServiceLeadTimeTest {
 
 		FlexibleTransitVehicleSelectionStrategy refuseAll = (now, entries, chain) -> Optional.empty();
 		Fleet fleet = com.google.common.collect.ImmutableMap::<Id<DvrpVehicle>, DvrpVehicle>of;
-		return leadTimeS == null
-				? new LineServiceManager(schedule, refuseAll, null, null, null, pool, (v, now) -> null, fleet,
-				events, null)
-				: new LineServiceManager(schedule, refuseAll, null, null, null, pool, (v, now) -> null, fleet,
-				events, null, leadTimeS);
+		return new LineServiceManager(schedule, refuseAll, null, null, null, pool, (v, now) -> null, fleet, events, null,
+				leadTimeS == null ? new FlexibleTransitParams().getLineServiceLeadTime() : leadTimeS, "drt");
 	}
 
 	@Test
 	void theDefaultLeadIs1800Seconds() {
-		assertThat(LineServiceManager.DEFAULT_LEAD_TIME_S).isEqualTo(1800);
+		assertThat(FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME).isEqualTo(1800);
 		LineServiceManager manager = manager(3600, null);
 
 		manager.doSimStep(1799); // 1801 s ahead: not yet

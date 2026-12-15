@@ -141,7 +141,7 @@ class LineServiceManagerOngoingDriveTest {
 
 		LineServiceManager manager = new LineServiceManager(createTransitSchedule(), insertAtIndexZero, network,
 				travelTime, router, pool, (v, now) -> v == vehicle ? entry : null, fleet, mock(EventsManager.class),
-				taskFactory);
+				taskFactory, FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME, "drt");
 
 		manager.doSimStep(NOW);
 

@@ -18,6 +18,13 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 
 	public static final String SET_NAME = "flexibleTransit";
 
+	/**
+	 * Seconds before its departure at which a line service (chain) is scheduled on a vehicle. A chain whose departure is already
+	 * closer at the first simulation step is scheduled at that step. Requests can only be made to line services that are already
+	 * scheduled.
+	 */
+	public static final double DEFAULT_LINE_SERVICE_LEAD_TIME = 1800;
+
 	/** Where passengers may board and alight, from a fixed line to a flexible one. */
 	public enum StopFlexibility {
 		/** Only at the mandatory stops of the line; a request joins an existing stop task there. */
@@ -44,7 +51,7 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 
 	@Parameter
 	@Comment("Seconds before its departure at which a line service is scheduled onto a vehicle.")
-	private double lineServiceLeadTime = LineServiceManager.DEFAULT_LEAD_TIME_S;
+	private double lineServiceLeadTime = DEFAULT_LINE_SERVICE_LEAD_TIME;
 
 	@Parameter
 	@Comment("If true, an insertion whose pickup is later than the latest start time of the request is infeasible."

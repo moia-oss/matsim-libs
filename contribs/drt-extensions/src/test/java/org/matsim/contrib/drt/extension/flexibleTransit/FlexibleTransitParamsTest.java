@@ -45,7 +45,7 @@ class FlexibleTransitParamsTest {
 	@Test
 	void defaults() {
 		FlexibleTransitParams params = new FlexibleTransitParams();
-		assertThat(params.getLineServiceLeadTime()).isEqualTo(LineServiceManager.DEFAULT_LEAD_TIME_S);
+		assertThat(params.getLineServiceLeadTime()).isEqualTo(FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME);
 		assertThat(params.isEnforceMaxWait()).isTrue();
 	}
 

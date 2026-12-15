@@ -73,7 +73,7 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 class LineServiceManagerCharacterizationTest {
 
 	private static final double SERVICE_END = 30 * 3600;
-	private static final double LEAD = LineServiceManager.DEFAULT_LEAD_TIME_S;
+	private static final double LEAD = FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME;
 
 	private final IntegerLoadType loadType = new IntegerLoadType("passengers");
 	private final TravelTime travelTime = new FreeSpeedTravelTime();
@@ -303,7 +303,7 @@ class LineServiceManagerCharacterizationTest {
 					index.applyAsInt(entry)));
 		};
 		return new LineServiceManager(schedule, select, network, travelTime, router, pool, this::entryOf,
-				fleetOf(vehicle), mock(EventsManager.class), taskFactory);
+				fleetOf(vehicle), mock(EventsManager.class), taskFactory, LEAD, "drt");
 	}
 
 	/** Vehicle entry from the current schedule: start = current task, stops = the stop tasks after it. */
