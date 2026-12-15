@@ -24,29 +24,19 @@ import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.Flexibl
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.LineServiceInsertionTimeCalculator;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.SelectVehicleWithLeastInsertionCosts;
 import org.matsim.contrib.drt.optimizer.*;
-import org.matsim.contrib.drt.optimizer.depot.DepotFinder;
 import org.matsim.contrib.drt.optimizer.insertion.CostCalculationStrategy;
 import org.matsim.contrib.drt.optimizer.insertion.DefaultInsertionCostCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionCostCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.RequestFleetFilter;
-import org.matsim.contrib.drt.optimizer.insertion.UnplannedRequestInserter;
-import org.matsim.contrib.drt.optimizer.rebalancing.RebalancingStrategy;
 import org.matsim.contrib.drt.prebooking.PrebookingActionCreator;
-import org.matsim.contrib.drt.prebooking.PrebookingManager;
-import org.matsim.contrib.drt.prebooking.abandon.AbandonVoter;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.schedule.DrtTaskFactory;
-import org.matsim.contrib.drt.scheduler.EmptyVehicleRelocator;
 import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
 import org.matsim.contrib.drt.vrpagent.DrtActionCreator;
 import org.matsim.contrib.dvrp.fleet.Fleet;
 import org.matsim.contrib.dvrp.load.DvrpLoad;
-import org.matsim.contrib.dvrp.load.DvrpLoadType;
-import org.matsim.contrib.dvrp.passenger.PassengerEngine;
-import org.matsim.contrib.dvrp.passenger.PassengerHandler;
 import org.matsim.contrib.dvrp.router.TimeAsTravelDisutility;
 import org.matsim.contrib.dvrp.run.AbstractDvrpModeQSimModule;
-import org.matsim.contrib.dvrp.schedule.ScheduleInquiry;
 import org.matsim.contrib.dvrp.schedule.ScheduleTimingUpdater;
 import org.matsim.contrib.drt.stops.StopTimeCalculator;
 import org.matsim.contrib.dvrp.schedule.DriveTaskUpdater;
@@ -116,23 +106,10 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 				})
 		).asEagerSingleton();
 
+		// the drt optimizer as bound by drt, extended by the line service dispatch
 		addModalComponent(DrtOptimizer.class, modalProvider(
-				getter -> {
-					return new LineServiceDrtOptimizer(
-							new DefaultDrtOptimizer(
-									getter.getModal(QsimScopeForkJoinPool.class),
-									drtCfg,
-									getter.getModal(Fleet.class),
-									getter.get(MobsimTimer.class),
-									getter.getModal(DepotFinder.class),
-									getter.getModal(RebalancingStrategy.class),
-									getter.getModal(ScheduleInquiry.class),
-									getter.getModal(ScheduleTimingUpdater.class),
-									getter.getModal(EmptyVehicleRelocator.class),
-									getter.getModal(UnplannedRequestInserter.class),
-									getter.getModal(DrtRequestInsertionRetryQueue.class)),
-							getter.getModal(LineServiceManager.class));
-				}));
+				getter -> new LineServiceDrtOptimizer(getter.getModal(DefaultDrtOptimizer.class),
+						getter.getModal(LineServiceManager.class))));
 
 		bindModal(SegmentFilter.class).toProvider(modalProvider(
 				getter -> new SegmentFilter(flexParams.getStopFlexibility(), getter.getModal(TransitSchedule.class))))
@@ -151,17 +128,9 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 
 
 		bindModal(VrpAgentLogic.DynActionCreator.class).toProvider(modalProvider(getter -> {
-			VrpAgentLogic.DynActionCreator delegate = getter.getModal(DrtActionCreator.class);
-
-			if (drtCfg.getPrebookingParams().isPresent()) {
-				DvrpLoadType loadType = getter.getModal(DvrpLoadType.class);
-				PassengerStopDurationProvider stopDurationProvider = getter.getModal(PassengerStopDurationProvider.class);
-				PassengerHandler passengerHandler = (PassengerEngine) getter.getModal(PassengerHandler.class);
-				AbandonVoter abandonVoter = getter.getModal(AbandonVoter.class);
-				PrebookingManager prebookingManager = getter.getModal(PrebookingManager.class);
-				delegate = new PrebookingActionCreator(passengerHandler, delegate, stopDurationProvider, prebookingManager,
-						abandonVoter, loadType);
-			}
+			// the action creator drt binds for the mode (with prebooking: the prebooking one)
+			VrpAgentLogic.DynActionCreator delegate = drtCfg.getPrebookingParams().isPresent() ?
+					getter.getModal(PrebookingActionCreator.class) : getter.getModal(DrtActionCreator.class);
 
 			return new FixedStopActivityCreator(delegate, getter.get(EventsManager.class), getMode(),
 					getter.getModal(LineServiceManager.class));
@@ -178,9 +147,5 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 						new FlexibleTransitStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)),
 						getter.getModal(DriveTaskUpdater.class)), getter.getModal(PassengerStopDurationProvider.class))))
 				.asEagerSingleton();
-
-
-
-
 	}
 }
