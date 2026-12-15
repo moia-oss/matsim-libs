@@ -13,6 +13,7 @@ import org.matsim.api.core.v01.network.Link;
 import org.matsim.contrib.drt.optimizer.StopWaypoint;
 import org.matsim.contrib.drt.optimizer.StopWaypointFactoryImpl;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
+import org.matsim.contrib.drt.optimizer.constraints.DrtRouteConstraints;
 import org.matsim.contrib.drt.optimizer.Waypoint;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator.DetourTimeInfo;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator.DropoffDetourInfo;
@@ -133,12 +134,28 @@ class MandatoryStopPassengerTimesTest {
 				.createStopWaypoint(task, loadType.fromInt(0));
 	}
 
+	@Test
+	void insertionLongerThanTheMaximumRideDurationIsInfeasible() {
+		DetourTimeInfo detour = new DetourTimeInfo(new PickupDetourInfo(1100, 1100, 0),
+				new DropoffDetourInfo(1400, 1400, 0)); // ride 300 s, arrival before the latest arrival
+
+		assertThat(cost(true, detour, 200)).isEqualTo(InsertionCostCalculator.INFEASIBLE_SOLUTION_COST);
+		assertThat(cost(true, detour, 300)).isFinite();
+		assertThat(cost(false, detour, 200)).isFinite();
+	}
+
 	private static double cost(boolean limitTravelTime, DetourTimeInfo detour) {
+		return cost(limitTravelTime, detour, Double.POSITIVE_INFINITY);
+	}
+
+	private static double cost(boolean limitTravelTime, DetourTimeInfo detour, double maxRideDuration) {
 		double latestArrival = 1500;
 		DrtRequest request = mock(DrtRequest.class);
 		when(request.getEarliestStartTime()).thenReturn(1000.0);
 		when(request.getLatestStartTime()).thenReturn(2000.0);
 		when(request.getLatestArrivalTime()).thenReturn(latestArrival);
+		when(request.getConstraints()).thenReturn(
+				new DrtRouteConstraints(Double.POSITIVE_INFINITY, maxRideDuration, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 0, true));
 		return new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), true, limitTravelTime)
 				.calcCost(request, emptyInsertion(), detour);
 	}

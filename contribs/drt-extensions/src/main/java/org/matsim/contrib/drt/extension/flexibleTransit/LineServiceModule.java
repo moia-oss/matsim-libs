@@ -9,6 +9,9 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.drt.optimizer.StopWaypointFactory;
 import org.matsim.contrib.drt.optimizer.StopWaypointFactoryImpl;
 import org.matsim.contrib.drt.prebooking.PrebookingParams;
+import org.matsim.contrib.drt.optimizer.constraints.ConstraintSetChooser;
+import org.matsim.contrib.drt.routing.DefaultDrtRouteConstraintsCalculator;
+import org.matsim.contrib.drt.routing.DrtRouteConstraintsCalculator;
 import org.matsim.contrib.drt.routing.DrtStopFacility;
 import org.matsim.contrib.drt.routing.DrtStopFacilityImpl;
 import org.matsim.contrib.drt.routing.DrtStopNetwork;
@@ -116,6 +119,13 @@ public class LineServiceModule extends AbstractDvrpModeModule {
         // as for drt (incl. minimum stop duration), but mandatory stops without passengers follow the schedule
         bindModal(StopTimeCalculator.class).toProvider(modalProvider(getter -> FlexibleTransitStopTimeCalculator.of(drtCfg,
                 getter.getModal(PassengerStopDurationProvider.class)))).in(Singleton.class);
+
+        // without travel time limits also no maximum ride duration (the insertion ignores the maximum travel time itself, see
+        // FixedStopWaypointFactory; drt keeps that one as the travel time of the route)
+        if (!flexParams.isLimitTravelTime()) {
+            bindModal(DrtRouteConstraintsCalculator.class).toProvider(modalProvider(getter -> new UnlimitedRideDurationConstraintsCalculator(
+                    new DefaultDrtRouteConstraintsCalculator(drtCfg, getter.getModal(ConstraintSetChooser.class))))).in(Singleton.class);
+        }
     }
 
     /**

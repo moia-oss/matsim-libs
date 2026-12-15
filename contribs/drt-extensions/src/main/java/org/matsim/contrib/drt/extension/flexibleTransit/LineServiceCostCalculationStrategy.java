@@ -40,7 +40,9 @@ public class LineServiceCostCalculationStrategy implements CostCalculationStrate
         }
 
         // as in drt, see FlexibleTransitParams#isLimitTravelTime()
-        if (limitTravelTime && detourTimeInfo.dropoffDetourInfo.requestDropoffTime > request.getLatestArrivalTime()) {
+        if (limitTravelTime && (detourTimeInfo.dropoffDetourInfo.requestDropoffTime > request.getLatestArrivalTime()
+                || detourTimeInfo.dropoffDetourInfo.requestDropoffTime - detourTimeInfo.pickupDetourInfo.requestPickupTime
+                > request.getConstraints().maxRideDuration())) {
             return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
         }
 

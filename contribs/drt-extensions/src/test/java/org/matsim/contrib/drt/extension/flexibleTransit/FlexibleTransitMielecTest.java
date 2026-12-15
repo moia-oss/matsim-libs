@@ -33,6 +33,7 @@ import org.matsim.contrib.dvrp.load.IntegerLoadType;
 import org.matsim.contrib.dvrp.passenger.PassengerRequestRejectedEvent;
 import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
 import org.matsim.contrib.dvrp.run.DvrpModes;
+import org.matsim.contrib.drt.routing.DrtRouteConstraintsCalculator;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
@@ -148,6 +149,11 @@ class FlexibleTransitMielecTest {
 		Key<TransitSchedule> lineSchedule = Key.get(TransitSchedule.class, DvrpModes.mode(drtCfg.getMode()));
 		assertThat(controller.getInjector().getInstance(lineSchedule))
 				.isSameAs(controller.getInjector().getInstance(lineSchedule));
+
+		// no maximum ride duration by default
+		assertThat(controller.getInjector().getInstance(
+				Key.get(DrtRouteConstraintsCalculator.class, DvrpModes.mode(drtCfg.getMode()))))
+				.isInstanceOf(UnlimitedRideDurationConstraintsCalculator.class);
 	}
 
 	private static List<String> readLines(String file) {

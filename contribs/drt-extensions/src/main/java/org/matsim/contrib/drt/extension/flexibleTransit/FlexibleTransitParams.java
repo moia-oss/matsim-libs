@@ -59,10 +59,11 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 	private boolean enforceMaxWait = true;
 
 	@Parameter
-	@Comment("If true, the maximum travel time of the drt optimization constraints (maxTravelTimeAlpha, maxTravelTimeBeta) bounds"
-		+ " the insertion as in drt, at mandatory and on-demand stops alike and for new requests. If false (default), the insertion"
-		+ " ignores it: the limit refers to the direct car route, while a line takes detours by design; the schedule bounds the"
-		+ " ride instead. The drt route keeps it as its travel time estimate either way.")
+	@Comment("If true, the maximum travel time (maxTravelTimeAlpha, maxTravelTimeBeta) and the maximum ride duration (maxDetour...)"
+		+ " of the drt optimization constraints bound the insertion as in drt, at mandatory and on-demand stops alike and for new"
+		+ " requests. If false (default), both are ignored: they refer to the direct car route, while a line takes detours by"
+		+ " design; the schedule bounds the ride instead. The drt route keeps the maximum travel time as its travel time"
+		+ " estimate either way, so it should stay a plausible value.")
 	private boolean limitTravelTime = false;
 
 	public FlexibleTransitParams() {
