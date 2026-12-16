@@ -112,15 +112,20 @@ class ScheduleTimesTest {
 		assertThat(ScheduleTimes.latestDepartureOffset(last)).isEqualTo(900);
 	}
 
-	/** On-demand stops after the last mandatory stop (open segment) do not change which stop is the last one. */
+	/**
+	 * A last mandatory stop followed by on-demand stops (open segment) is an ordinary stop: arrival offset = latest arrival,
+	 * latest departure offset = latest departure. Only at the last stop of the route is the latest departure offset the latest
+	 * arrival, as in the transit schedule format.
+	 */
 	@Test
-	void lastMandatoryStopBeforeTheOpenSegmentIsTheLastStop() {
-		TransitRouteStop last = f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900)
+	void lastMandatoryStopBeforeTheOpenSegment_isAnOrdinaryStop() {
+		TransitRouteStop last = f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(960)
 				.latestDepartureOffset(1000).build();
 		TransitRoute route = route(f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build(), last,
 				f.createTransitRouteStopBuilder(s1).onDemand(true).build());
 
-		assertThat(ScheduleTimes.latestArrivalOffset(route, last)).isEqualTo(1000);
+		assertThat(ScheduleTimes.latestArrivalOffset(route, last)).isEqualTo(900);
+		assertThat(ScheduleTimes.latestDepartureOffset(last)).isEqualTo(1000);
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------

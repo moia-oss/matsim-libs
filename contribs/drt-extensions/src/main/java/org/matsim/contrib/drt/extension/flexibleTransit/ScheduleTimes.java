@@ -33,7 +33,8 @@ import org.matsim.pt.transitSchedule.api.TransitRouteStop;
  * <li>{@code latestDepartureOffset}: the latest departure; required at every mandatory stop ({@link FlexRouteSpec#of}).</li>
  * </ul>
  * Two stops differ: at the first mandatory stop no passenger of the service arrives, so its latest arrival is its latest
- * departure; at the last mandatory stop no one departs, so {@code latestDepartureOffset} is its latest arrival. The earliest
+ * departure; at the last stop of the route no one departs, so there {@code latestDepartureOffset} is the latest arrival, as
+ * in the transit schedule format. A last mandatory stop followed by on-demand stops (open segment) is an ordinary stop. The earliest
  * arrival has no field: it follows from the drive from the previous stop. A missing arrival or departure offset falls back to
  * the other one, as transit schedules usually omit the arrival at the first stop and the departure at the last.
  */
@@ -85,13 +86,8 @@ public final class ScheduleTimes {
 		return false;
 	}
 
-	/** The last mandatory stop; on-demand stops after it belong to the open segment. */
+	/** The last stop of the route, where the transit schedule format reads the latest departure offset as latest arrival. */
 	private static boolean isLastStop(TransitRoute route, TransitRouteStop stop) {
-		for (TransitRouteStop routeStop : route.getStops().reversed()) {
-			if (!routeStop.isOnDemand()) {
-				return routeStop == stop;
-			}
-		}
-		return false;
+		return route.getStops().getLast() == stop;
 	}
 }

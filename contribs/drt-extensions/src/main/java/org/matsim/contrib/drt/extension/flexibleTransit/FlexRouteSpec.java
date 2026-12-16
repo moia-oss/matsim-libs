@@ -74,7 +74,7 @@ public final class FlexRouteSpec {
 				if (stop.getLatestDepartureOffset().isUndefined()) {
 					throw new IllegalArgumentException("Mandatory stop " + stop.getStopFacility().getId() + " of route " + route.getId()
 						+ " has no latestDepartureOffset; flexible transit needs the latest departure at every mandatory stop"
-						+ " (at the last one, the latest arrival)");
+						+ " (at the last stop of the route, the latest arrival)");
 				}
 				mandatory.add(stop);
 				onDemandByMandatory.add(new LinkedHashSet<>());
