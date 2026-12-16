@@ -277,6 +277,39 @@ class SegmentFilterTest {
 		return filter.allows(request, insertion(request, pickupIndex, dropoffIndex, plan), service);
 	}
 
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	@Test
+	void refusal_namesTheFailingCheck() {
+		assertThat(refusal(StopFlexibility.stopNetwork, o1, m1, 1, 2, m0Stop, m1Stop, m2Stop)).isNull();
+		// m0 m1 [o1] m2: no segment of o1 starts at m1
+		assertThat(refusal(StopFlexibility.stopNetwork, o1, m2, 2, 3, m0Stop, m1Stop, m2Stop))
+			.isEqualTo(InsertionDiagnostics.Reason.PICKUP_PREVIOUS_FIXED);
+		// m0 [o1] m2: the segment of o1 starts at m0 but ends at m1
+		assertThat(refusal(StopFlexibility.stopNetwork, o1, m2, 1, 2, m0Stop, m2Stop))
+			.isEqualTo(InsertionDiagnostics.Reason.PICKUP_NEXT_FIXED);
+		// boarding at m1 after m0: a detour to a mandatory stop
+		assertThat(refusal(StopFlexibility.stopNetwork, m1, m2, 1, 3, m0Stop, m1Stop, m2Stop))
+			.isEqualTo(InsertionDiagnostics.Reason.PICKUP_FIXED_PREVIOUS_LINK);
+		assertThat(refusal(StopFlexibility.segments, free, m1, 1, 2, m0Stop, m1Stop, m2Stop))
+			.isEqualTo(InsertionDiagnostics.Reason.PICKUP_NOT_ON_SEGMENT);
+		assertThat(refusal(StopFlexibility.none, m1, m2, 2, 1, m0Stop, m1Stop, m2Stop))
+			.isEqualTo(InsertionDiagnostics.Reason.PICKUP_NOT_BEFORE_DROPOFF);
+		assertThat(refusal(StopFlexibility.none, m1, m2, 2, 2, m0Stop, m1Stop, m2Stop))
+			.isEqualTo(InsertionDiagnostics.Reason.PICKUP_NOT_BEFORE_DROPOFF);
+		assertThat(refusal(StopFlexibility.none, m1, m2, 1, 3, m0Stop, m1Stop, m2Stop))
+			.isEqualTo(InsertionDiagnostics.Reason.PICKUP_PREVIOUS_LINK_MISMATCH);
+	}
+
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	private InsertionDiagnostics.Reason refusal(StopFlexibility flexibility, TransitStopFacility from, TransitStopFacility to,
+												int pickupIndex, int dropoffIndex, TransitRouteStop... plan) {
+		SegmentFilter filter = new SegmentFilter(flexibility, schedule());
+		DrtRequest request = request(link(from), link(to));
+		LineService service = mock(LineService.class);
+		when(service.getSpec()).thenReturn(spec);
+		return filter.refusal(request, insertion(request, pickupIndex, dropoffIndex, plan), service);
+	}
+
 	private double cost(StopFlexibility flexibility, TransitSchedule schedule, FlexRouteSpec routeSpec, DrtRequest request,
 						int pickupIndex, int dropoffIndex, TransitRouteStop... plan) {
 		Insertion insertion = insertion(request, pickupIndex, dropoffIndex, plan);

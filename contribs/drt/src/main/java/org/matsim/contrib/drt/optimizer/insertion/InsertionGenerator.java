@@ -215,6 +215,10 @@ public class InsertionGenerator {
 	private final DetourTimeEstimator detourTimeEstimator;
 	private final InsertionDetourTimeCalculator detourTimeCalculator;
 
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	/** When true, insertions are not dropped for lacking vehicle slack (the cost calculator still refuses them). */
+	private final boolean keepSlackInfeasible = Boolean.getBoolean("drt.insertionGenerator.keepSlackInfeasible");
+
 	public InsertionGenerator(StopTimeCalculator stopTimeCalculator, DetourTimeEstimator detourTimeEstimator) {
 		this.detourTimeEstimator = detourTimeEstimator;
 		detourTimeCalculator = new InsertionDetourTimeCalculator(stopTimeCalculator, detourTimeEstimator);
@@ -359,7 +363,7 @@ public class InsertionGenerator {
 
 		int stopCount = vEntry.stops.size();
 		// i == j
-		if (vEntry.getSlackTime(i) >= pickupDetourInfo.pickupTimeLoss) {
+		if (keepSlackInfeasible || vEntry.getSlackTime(i) >= pickupDetourInfo.pickupTimeLoss) { // TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
 			// insertion: i -> pickup -> dropoff -> i+1 (only if time slack allows)
 			int j = i;
 			if (i == stopCount || request.getToLink() != nextStop(vEntry, j).getTask().getLink()) {
@@ -393,7 +397,7 @@ public class InsertionGenerator {
 		pickupDetourInfo = detourTimeCalculator.calcPickupDetourInfo(vEntry, pickupInsertion, toPickupTT, fromPickupTT,
 				false, request);
 
-		if (vEntry.getSlackTime(i) < pickupDetourInfo.pickupTimeLoss) {
+		if (!keepSlackInfeasible && vEntry.getSlackTime(i) < pickupDetourInfo.pickupTimeLoss) { // TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
 			return; // skip all insertions: i -> pickup -> dropoff
 		}
 
@@ -523,7 +527,7 @@ public class InsertionGenerator {
 		double effectiveDropoffTimeLoss = InsertionDetourTimeCalculator.calculateRemainingPickupTimeLossAtDropoff(
 				insertion, pickupDetourInfo) + dropoffDetourInfo.dropoffTimeLoss;
 
-		if (vehicleEntry.getSlackTime(dropoffIdx) < effectiveDropoffTimeLoss) {
+		if (!keepSlackInfeasible && vehicleEntry.getSlackTime(dropoffIdx) < effectiveDropoffTimeLoss) { // TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
 			return null; // skip this dropoff insertion
 		}
 

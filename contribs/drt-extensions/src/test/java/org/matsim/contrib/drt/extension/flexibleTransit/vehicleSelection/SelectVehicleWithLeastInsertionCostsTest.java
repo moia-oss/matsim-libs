@@ -62,6 +62,34 @@ class SelectVehicleWithLeastInsertionCostsTest {
 	private final IntegerLoadType loadType = new IntegerLoadType("passengers");
 	private final TransitScheduleFactory f = new TransitScheduleFactoryImpl();
 
+	/** A candidate whose vehicle is free from {@code freeS}, adding {@code driveS} seconds of driving; its index names it. */
+	private static SelectVehicleWithLeastInsertionCosts.Candidate candidate(int name, double freeS, double driveS) {
+		return new SelectVehicleWithLeastInsertionCosts.Candidate(new LineServiceInsertion(null, driveS, name), freeS);
+	}
+
+	@Test
+	void theVehicleFreeEarliestWinsEvenIfItDrivesFurther() {
+		var idleFarAway = candidate(1, 0, 900);
+		var busyNearby = candidate(2, 1500, 0);
+
+		assertThat(SelectVehicleWithLeastInsertionCosts.best(List.of(busyNearby, idleFarAway)))
+				.hasValueSatisfying(insertion -> assertThat(insertion.insertionIndex()).isEqualTo(1));
+	}
+
+	@Test
+	void amongVehiclesFreeAtTheSameTimeTheShorterDriveWins() {
+		var far = candidate(1, 100, 300);
+		var near = candidate(2, 100, 60);
+
+		assertThat(SelectVehicleWithLeastInsertionCosts.best(List.of(far, near)))
+				.hasValueSatisfying(insertion -> assertThat(insertion.insertionIndex()).isEqualTo(2));
+	}
+
+	@Test
+	void noCandidateNoInsertion() {
+		assertThat(SelectVehicleWithLeastInsertionCosts.best(List.of())).isEmpty();
+	}
+
 	@Test
 	void notInsertedWhilePassengersAreOnBoard() {
 		StopWaypoint pickup = stop(1); // a passenger boards here and is on board until the next stop
