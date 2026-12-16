@@ -77,16 +77,34 @@ final class SegmentFilter {
 	}
 
 	boolean allows(DrtRequest request, Insertion insertion, LineService lineService) {
+		return refusal(request, insertion, lineService) == null; // TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	}
+
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	/**
+	 * The body of {@link #allows}: {@code null} if the insertion is allowed, otherwise the first check that refuses it (for
+	 * {@link InsertionDiagnostics}). Each refusal is returned where {@code allows} returned {@code false} before.
+	 */
+	InsertionDiagnostics.Reason refusal(DrtRequest request, Insertion insertion, LineService lineService) {
 		InsertionPoint pickup = insertion.pickup;
 		InsertionPoint dropoff = insertion.dropoff;
 		boolean pickupWithoutDetour = pickup.previousWaypoint.getLink().getId().equals(request.getFromLink().getId());
 		boolean dropoffWithoutDetour = dropoff.previousWaypoint.getLink().getId().equals(request.getToLink().getId());
 
 		if (stopFlexibility == StopFlexibility.none) {
-			return pickup.index < dropoff.index
-				// at a mandatory stop the stop task may only be extended (merge), also the ongoing one at index 0
-				&& StopMerge.pickupMergesIntoExistingStop(request, pickup, insertion.vehicleEntry)
-				&& pickupWithoutDetour && dropoffWithoutDetour;
+			// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+			// a conjunction of side-effect free checks, split up to name the failing one
+			if (pickup.index >= dropoff.index) {
+				return InsertionDiagnostics.Reason.PICKUP_NOT_BEFORE_DROPOFF;
+			}
+			if (!pickupWithoutDetour) {
+				return InsertionDiagnostics.Reason.PICKUP_PREVIOUS_LINK_MISMATCH;
+			}
+			// at a mandatory stop the stop task may only be extended (merge), also the ongoing one at index 0
+			if (!StopMerge.pickupMergesIntoExistingStop(request, pickup, insertion.vehicleEntry)) {
+				return InsertionDiagnostics.Reason.PICKUP_NO_STOP_TO_MERGE;
+			}
+			return dropoffWithoutDetour ? null : InsertionDiagnostics.Reason.DROPOFF_PREVIOUS_LINK_MISMATCH;
 		}
 
 		// each stop is judged by the line services of the mandatory stops around it: the plan may hold departures of different
@@ -105,21 +123,32 @@ final class SegmentFilter {
 
 		// at a mandatory stop no new stop task: boarding only into an existing one (as the scheduler merges it), alighting
 		// only into the stop task right before (the scheduler merges it then)
-		if (pickupMandatory && !StopMerge.pickupMergesIntoExistingStop(request, pickup, insertion.vehicleEntry)
-			|| dropoffMandatory && !dropoffWithoutDetour) {
-			return false;
+		// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+		// split up to name the failing check
+		if (pickupMandatory && !StopMerge.pickupMergesIntoExistingStop(request, pickup, insertion.vehicleEntry)) {
+			return pickupWithoutDetour ? InsertionDiagnostics.Reason.PICKUP_NO_STOP_TO_MERGE
+				: InsertionDiagnostics.Reason.PICKUP_FIXED_PREVIOUS_LINK;
+		}
+		if (dropoffMandatory && !dropoffWithoutDetour) {
+			return InsertionDiagnostics.Reason.DROPOFF_FIXED_PREVIOUS_LINK;
 		}
 		if (pickupMandatory && dropoffMandatory) {
-			return true;
+			return null;
 		}
 
 		FixedStopWaypoint afterPickup = firstMandatoryStop(entry, pickup.index, dropoff.index);
 		FixedStopWaypoint beforeDropoff = lastMandatoryStop(entry, pickup.index, dropoff.index);
 
-		return stopAllowed(segmentSpec(prevOfPickup, nextOfPickup, lineService), pickupStops, pickupMandatory, prevOfPickup,
-				afterPickup)
-			&& stopAllowed(segmentSpec(prevOfDropoff, nextOfDropoff, lineService), dropoffStops, dropoffMandatory, beforeDropoff,
-				nextOfDropoff);
+		// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+		InsertionDiagnostics.Reason pickupRefusal = stopRefusal(segmentSpec(prevOfPickup, nextOfPickup, lineService), pickupStops,
+			pickupMandatory, prevOfPickup, afterPickup, InsertionDiagnostics.Reason.PICKUP_NOT_ON_SEGMENT,
+			InsertionDiagnostics.Reason.PICKUP_PREVIOUS_FIXED, InsertionDiagnostics.Reason.PICKUP_NEXT_FIXED);
+		if (pickupRefusal != null) {
+			return pickupRefusal;
+		}
+		return stopRefusal(segmentSpec(prevOfDropoff, nextOfDropoff, lineService), dropoffStops, dropoffMandatory, beforeDropoff,
+			nextOfDropoff, InsertionDiagnostics.Reason.DROPOFF_NOT_ON_SEGMENT, InsertionDiagnostics.Reason.DROPOFF_PREVIOUS_FIXED,
+			InsertionDiagnostics.Reason.DROPOFF_NEXT_FIXED);
 	}
 
 	/**
@@ -138,27 +167,40 @@ final class SegmentFilter {
 			.anyMatch(stop -> spec.isMandatory(stop.getId()) || !spec.segmentsAllowing(stop.getId()).isEmpty());
 	}
 
-	private boolean stopAllowed(FlexRouteSpec spec, List<TransitStopFacility> stops, boolean mandatory, FixedStopWaypoint before,
-								FixedStopWaypoint after) {
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	/**
+	 * Was {@code stopAllowed}: {@code null} if the stop is allowed, otherwise {@code notOnSegment} (no segment of any stop on the
+	 * link, refused with {@code segments}), {@code previous} (no segment starts at the mandatory stop before) or {@code next}
+	 * (a segment starts there, but none of those ends at the mandatory stop after).
+	 */
+	private InsertionDiagnostics.Reason stopRefusal(FlexRouteSpec spec, List<TransitStopFacility> stops, boolean mandatory,
+													FixedStopWaypoint before, FixedStopWaypoint after,
+													InsertionDiagnostics.Reason notOnSegment,
+													InsertionDiagnostics.Reason previous, InsertionDiagnostics.Reason next) {
 		if (mandatory) {
-			return true;
+			return null;
 		}
 		if (stops.isEmpty()) {
 			// a link without a stop of the line schedule
-			return stopFlexibility == StopFlexibility.stopNetwork;
+			return stopFlexibility == StopFlexibility.stopNetwork ? null : notOnSegment;
 		}
+		boolean anySegment = false;
+		boolean anyStartFits = false;
 		for (TransitStopFacility stop : stops) {
 			List<Segment> segments = spec.segmentsAllowing(stop.getId());
 			if (segments.isEmpty() && stopFlexibility == StopFlexibility.stopNetwork) {
-				return true;
+				return null;
 			}
 			for (Segment segment : segments) {
-				if (fits(segment, before, after)) {
-					return true;
+				anySegment = true;
+				boolean startFits = startFits(segment, before);
+				if (startFits && endFits(segment, after)) {
+					return null;
 				}
+				anyStartFits |= startFits;
 			}
 		}
-		return false;
+		return !anySegment ? notOnSegment : anyStartFits ? next : previous;
 	}
 
 	/**
@@ -166,10 +208,19 @@ final class SegmentFilter {
 	 * located in the route of its own departure, so that the open segment also leads to a departure of another route.
 	 */
 	static boolean fits(Segment segment, FixedStopWaypoint before, FixedStopWaypoint after) {
+		return startFits(segment, before) && endFits(segment, after);
+	}
+
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	// split off fits() so that a refusal can name the failing end
+	private static boolean startFits(Segment segment, FixedStopWaypoint before) {
+		return before == null || indexOf(before) == segment.fromIndex();
+	}
+
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	private static boolean endFits(Segment segment, FixedStopWaypoint after) {
 		int endIndex = segment.isOpenEnd() ? 0 : segment.fromIndex() + 1;
-		boolean startFits = before == null || indexOf(before) == segment.fromIndex();
-		boolean endFits = after == null || indexOf(after) == endIndex;
-		return startFits && endFits;
+		return after == null || indexOf(after) == endIndex;
 	}
 
 	private static int indexOf(FixedStopWaypoint waypoint) {
