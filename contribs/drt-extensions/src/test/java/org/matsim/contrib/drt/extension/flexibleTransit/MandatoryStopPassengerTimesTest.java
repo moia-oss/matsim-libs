@@ -163,6 +163,40 @@ class MandatoryStopPassengerTimesTest {
 		assertThat(cost(false, detour, 200)).isFinite();
 	}
 
+	/**
+	 * Boarding at a mandatory stop must end by its latest departure. The vehicle waits until the passenger has boarded, so a
+	 * passenger reaching the stop just before the latest departure would make it leave late (Kelheim, Schützenheim: 11 s).
+	 */
+	@Test
+	void boardingAtAMandatoryStopMustEndByItsLatestDeparture() {
+		FixedStopTask stop = fixedStop(false);
+		double latestDeparture = DEPARTURE + DEPARTURE_OFFSET;
+
+		assertThat(costOfBoardingAt(stop, latestDeparture + 1)).isEqualTo(InsertionCostCalculator.INFEASIBLE_SOLUTION_COST);
+		assertThat(costOfBoardingAt(stop, latestDeparture)).isFinite();
+	}
+
+	/** The request is merged into the planned stop task; the vehicle leaves when boarding ends, at {@code vehicleDepartureTime}. */
+	private static double costOfBoardingAt(FixedStopTask stop, double vehicleDepartureTime) {
+		DrtRequest request = mock(DrtRequest.class);
+		when(request.getEarliestStartTime()).thenReturn(vehicleDepartureTime - 60);
+		when(request.getLatestStartTime()).thenReturn(Double.MAX_VALUE);
+		StopWaypoint stopWaypoint = mock(StopWaypoint.class);
+		when(stopWaypoint.getTask()).thenReturn(stop);
+		when(stopWaypoint.getLink()).thenReturn(link);
+		Waypoint.Start start = new Waypoint.Start(new DrtStayTask(0, 1000, link), link, 0, null);
+		VehicleEntry entry = new VehicleEntry(mock(DvrpVehicle.class), start, ImmutableList.of(stopWaypoint), new double[3],
+				List.of(0.0), 0);
+		Waypoint pickup = mock(Waypoint.class);
+		when(pickup.getLink()).thenReturn(link);
+		InsertionPoint pickupPoint = new InsertionPoint(1, stopWaypoint, pickup, mock(Waypoint.class));
+		InsertionPoint dropoffPoint = new InsertionPoint(1, pickup, mock(Waypoint.class), mock(Waypoint.class));
+		DetourTimeInfo detour = new DetourTimeInfo(new PickupDetourInfo(vehicleDepartureTime, vehicleDepartureTime - 60, 0),
+				new DropoffDetourInfo(vehicleDepartureTime + 300, vehicleDepartureTime + 300, 0));
+		return new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), true, false)
+				.calcCost(request, new Insertion(entry, pickupPoint, dropoffPoint, null), detour);
+	}
+
 	private static double cost(boolean limitTravelTime, DetourTimeInfo detour) {
 		return cost(limitTravelTime, detour, Double.POSITIVE_INFINITY);
 	}

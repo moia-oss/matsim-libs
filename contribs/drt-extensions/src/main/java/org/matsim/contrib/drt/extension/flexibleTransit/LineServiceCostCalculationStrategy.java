@@ -31,8 +31,9 @@ import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
 
 /**
  * Insertion cost of a request for a flexible transit mode: waiting and ride time of the new request plus the added delay of the
- * already accepted pickups behind the insertion point. Rejects insertions where the pickup is later than the latest start time
- * (only with {@code enforceMaxWait}) or where the arrival or the ride duration exceeds the request's limits (only with
+ * already accepted pickups behind the insertion point. Rejects insertions where boarding at a mandatory stop would end after
+ * its latest departure (the vehicle waits for the passenger), where the pickup is later than the latest start time (only with
+ * {@code enforceMaxWait}) or where the arrival or the ride duration exceeds the request's limits (only with
  * {@link FlexibleTransitParams#isLimitTravelTime()}).
  */
 class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
@@ -51,6 +52,14 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 	@Override
 	public double calcCost(DrtRequest request, InsertionGenerator.Insertion insertion,
 						   InsertionDetourTimeCalculator.DetourTimeInfo detourTimeInfo) {
+
+		// boarding into a planned mandatory stop must end by its latest departure: the vehicle leaves only once the passenger
+		// is on board, so a later end would make the line leave late (the stop's own latest departure is not part of the slack)
+		FixedStopTask boardingStop = mandatoryStopOfPickup(insertion);
+		if (boardingStop != null && detourTimeInfo.pickupDetourInfo.vehicleDepartureTime > boardingStop.getRouteDepartureTime()
+				+ ScheduleTimes.latestDepartureOffset(boardingStop.getStop())) {
+			return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
+		}
 
 		double cost = 0;
 
@@ -94,5 +103,12 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 
 		return cost;
 	}
-}
 
+	/** The mandatory stop task the pickup is merged into (same link, the waypoint before it), or null. */
+	private static FixedStopTask mandatoryStopOfPickup(InsertionGenerator.Insertion insertion) {
+		VehicleEntry entry = insertion.vehicleEntry;
+		int index = insertion.pickup.index;
+		Object task = index == 0 ? entry.start.task.orElse(null) : entry.stops.get(index - 1).getTask();
+		return task instanceof FixedStopTask fixed && fixed.getLink() == insertion.pickup.newWaypoint.getLink() ? fixed : null;
+	}
+}
