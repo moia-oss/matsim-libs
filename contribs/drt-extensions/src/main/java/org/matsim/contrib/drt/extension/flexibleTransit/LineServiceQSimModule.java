@@ -120,7 +120,9 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 				getter -> new LineServiceInsertionCostCalculator(getter.getModal(LineServiceManager.class),
 						new DefaultInsertionCostCalculator(getter.getModal(CostCalculationStrategy.class),
 								drtCfg.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet()),
-						getter.getModal(SegmentFilter.class))));
+						getter.getModal(SegmentFilter.class))
+						// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+						.withShortfallLimits(flexParams.isEnforceMaxWait(), flexParams.isLimitTravelTime())));
 
 		// only vehicles with an active line service (and, with stopFlexibility=segments, a line serving the request)
 		bindModal(RequestFleetFilter.class).toProvider(modalProvider(

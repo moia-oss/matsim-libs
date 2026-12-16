@@ -55,11 +55,47 @@ class LineServiceInsertionCostCalculator implements InsertionCostCalculator {
 		Queue<LineService> services = lineServiceManager.getActiveLineServiceVehicles().get(insertion.vehicleEntry.vehicle.getId());
 		if (services == null) {
 			// a flexible transit mode serves line requests only, no mixed operation with ordinary drt
+			InsertionDiagnostics.record(drtRequest, InsertionDiagnostics.Reason.VEHICLE_NOT_ACTIVE); // TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
 			return INFEASIBLE_SOLUTION_COST;
 		}
-		if (!segmentFilter.allows(drtRequest, insertion, services.peek())) {
+		// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+		// (was: if (!segmentFilter.allows(...)) return INFEASIBLE_SOLUTION_COST; return delegate.calculate(...);)
+		InsertionDiagnostics.dump(drtRequest, insertion.vehicleEntry, services.peek());
+		InsertionDiagnostics.Reason refusal = segmentFilter.refusal(drtRequest, insertion, services.peek());
+		if (refusal != null) {
+			InsertionDiagnostics.record(drtRequest, refusal);
 			return INFEASIBLE_SOLUTION_COST;
 		}
-		return delegate.calculate(drtRequest, insertion, detourTimeInfo);
+		return delegateCost(drtRequest, insertion, detourTimeInfo);
+	}
+
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	private Boolean shortfallEnforceMaxWait;
+	private Boolean shortfallLimitTravelTime;
+
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	/** The passenger limits that {@link LineServiceCostCalculationStrategy} checks, for {@link InsertionShortfall}. */
+	LineServiceInsertionCostCalculator withShortfallLimits(boolean enforceMaxWait, boolean limitTravelTime) {
+		this.shortfallEnforceMaxWait = enforceMaxWait;
+		this.shortfallLimitTravelTime = limitTravelTime;
+		return this;
+	}
+
+	// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+	/** The delegate's insertion cost; when it is infeasible, also by how much the insertion misses its time checks. */
+	private double delegateCost(DrtRequest drtRequest, InsertionGenerator.Insertion insertion,
+								InsertionDetourTimeCalculator.DetourTimeInfo detourTimeInfo) {
+		double cost = delegate.calculate(drtRequest, insertion, detourTimeInfo);
+		if (cost == INFEASIBLE_SOLUTION_COST && InsertionDiagnostics.shortfallEnabled()) {
+			if (shortfallEnforceMaxWait == null) {
+				throw new IllegalStateException("Property " + InsertionDiagnostics.SHORTFALL_PROPERTY
+					+ " is set, but the passenger limits are not (withShortfallLimits)");
+			}
+			InsertionDiagnostics.recordShortfall(drtRequest, InsertionShortfall.of(drtRequest, insertion, detourTimeInfo,
+				shortfallEnforceMaxWait, shortfallLimitTravelTime));
+		}
+		InsertionDiagnostics.record(drtRequest, cost == INFEASIBLE_SOLUTION_COST
+			? InsertionDiagnostics.Reason.DELEGATE_INFEASIBLE : InsertionDiagnostics.Reason.FEASIBLE);
+		return cost;
 	}
 }
