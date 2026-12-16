@@ -45,6 +45,8 @@ import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams.St
 import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSetImpl;
 import org.matsim.contrib.drt.prebooking.PrebookingParams;
 import org.matsim.contrib.drt.prebooking.logic.ProbabilityBasedPrebookingLogic;
+import org.matsim.contrib.dvrp.passenger.PassengerRequestSubmittedEvent;
+import org.matsim.contrib.drt.prebooking.logic.AttributeBasedPrebookingLogic;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.run.DrtControlerCreator;
 import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
@@ -92,48 +94,10 @@ class FlexibleTransitMielecTest {
 
 	@Test
 	void passengersAreServedByTheLineService(@TempDir Path inputDir) {
-		Id.resetCaches();
-		URL configUrl = IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("mielec"), "mielec_stop_based_drt_config.xml");
-		Config config = ConfigUtils.loadConfig(configUrl, new MultiModeDrtConfigGroup(DrtWithExtensionsConfigGroup::new),
-				new DvrpConfigGroup(), new OTFVisConfigGroup());
-		config.controller().setOutputDirectory(utils.getOutputDirectory());
-		config.controller().setOverwriteFileSetting(OutputDirectoryHierarchy.OverwriteFileSetting.deleteDirectoryIfExists);
-		config.controller().setLastIteration(0);
-		config.controller().setWriteEventsInterval(0);
-		config.controller().setDumpDataAtEnd(false);
-		config.plans().setInputFile(null);
-
-		DrtWithExtensionsConfigGroup drtCfg = (DrtWithExtensionsConfigGroup)DrtConfigGroup.getSingleModeDrtConfig(config);
-		drtCfg.addParameterSet(new PrebookingParams());
-		DrtOptimizationConstraintsSetImpl constraints = drtCfg.addOrGetDrtOptimizationConstraintsParams()
-				.addOrGetDefaultDrtOptimizationConstraintsSet();
-		constraints.setMaxWaitTime(1200);
-		// no travel time limit from the direct ride: the line has detours by design
-		constraints.setMaxTravelTimeAlpha(1000);
-		constraints.setMaxTravelTimeBeta(100_000);
-
-		Scenario scenario = DrtControlerCreator.createScenarioWithDrtRouteFactory(config);
-		ScenarioUtils.loadScenario(scenario);
-		String scheduleFile = inputDir.resolve("line-schedule.xml").toString();
-		new TransitScheduleWriter(createLineSchedule(scenario)).writeFile(scheduleFile);
-		drtCfg.setTransitStopFile(scheduleFile);
-		drtCfg.addParameterSet(new FlexibleTransitParams()
-				.setStopFlexibility(StopFlexibility.segments).setRequiredCapacity("1"));
-		addPerson(scenario, "fromOnDemandStop", "279", "193", LINE_DEPARTURE + 120);
-		addPerson(scenario, "fromMandatoryStop", "211", "193", LINE_DEPARTURE + 600);
-
-		Controler controller = DrtControlerCreator.createControler(config, scenario, false);
-		ProbabilityBasedPrebookingLogic.install(controller, drtCfg, 1, 1800);
-		FlexibleTransit.install(controller, drtCfg);
-
-		List<Event> events = new ArrayList<>();
-		controller.addOverridingModule(new AbstractModule() {
-			@Override
-			public void install() {
-				addEventHandlerBinding().toInstance((BasicEventHandler)events::add);
-			}
-		});
-		controller.run();
+		MielecRun run = run(inputDir, Booking.PREBOOKED, LINE_DEPARTURE + 600);
+		List<Event> events = run.events();
+		Controler controller = run.controller();
+		DrtWithExtensionsConfigGroup drtCfg = run.drtCfg();
 
 		assertThat(events).filteredOn(PassengerRequestRejectedEvent.class::isInstance).isEmpty();
 		assertThat(events).filteredOn(PersonStuckEvent.class::isInstance).isEmpty();
@@ -183,6 +147,117 @@ class FlexibleTransitMielecTest {
 	}
 
 	/** S1 (link 149) - on-demand O1 (279) - S2 (211) - S3 (193), westwards through Mielec. */
+	/**
+	 * Ad hoc booking: each passenger submits the request when leaving the activity, which is on the stop link (no walk, the
+	 * request is submitted at the departure time). The line service is scheduled before, at its lead time.
+	 */
+	@Test
+	void adHocRequestsAreServedByTheLineService(@TempDir Path inputDir) {
+		assertBothServed(run(inputDir, Booking.AD_HOC, LINE_DEPARTURE + 60).events());
+	}
+
+	/** Prebooked and ad hoc requests in one run: the passenger at the on-demand stop prebooks, the other books ad hoc. */
+	@Test
+	void prebookedAndAdHocRequestsInOneRun(@TempDir Path inputDir) {
+		List<Event> events = run(inputDir, Booking.MIXED, LINE_DEPARTURE + 60).events();
+		assertBothServed(events);
+		assertThat(events).filteredOn(PassengerRequestSubmittedEvent.class::isInstance)
+				.extracting(e -> ((PassengerRequestSubmittedEvent)e).getPersonIds().getFirst().toString() + "@" + e.getTime())
+				.containsExactlyInAnyOrder("fromOnDemandStop@" + (LINE_DEPARTURE + 120 - 1800),
+						"fromMandatoryStop@" + (LINE_DEPARTURE + 60));
+	}
+
+	/**
+	 * Without awaitDeparture the vehicle may leave a mandatory stop before its timetable time (passengers book, see
+	 * {@link FlexibleTransitParams}). An ad hoc request made after the vehicle has passed finds no insertion into that departure;
+	 * the line here has no later one, so it is rejected.
+	 */
+	@Test
+	void adHocRequestAfterTheVehiclePassed_findsNoInsertion(@TempDir Path inputDir) {
+		List<Event> events = run(inputDir, Booking.AD_HOC, LINE_DEPARTURE + 600).events();
+		assertThat(events).filteredOn(PassengerRequestRejectedEvent.class::isInstance)
+				.extracting(e -> ((PassengerRequestRejectedEvent)e).getPersonIds().getFirst().toString())
+				.containsExactly("fromMandatoryStop");
+		// as any rejected immediate drt request, the passenger is aborted; the other one arrives
+		assertThat(events).filteredOn(PersonStuckEvent.class::isInstance)
+				.extracting(e -> ((PersonStuckEvent)e).getPersonId().toString()).containsExactly("fromMandatoryStop");
+		assertThat(events.stream().filter(PersonArrivalEvent.class::isInstance).map(PersonArrivalEvent.class::cast)
+				.filter(e -> e.getLegMode().equals(TransportMode.drt)).map(e -> e.getPersonId().toString()))
+				.containsExactly("fromOnDemandStop");
+	}
+
+	private static void assertBothServed(List<Event> events) {
+		assertThat(events).filteredOn(PassengerRequestRejectedEvent.class::isInstance).isEmpty();
+		assertThat(events).filteredOn(PersonStuckEvent.class::isInstance).isEmpty();
+		assertThat(events.stream().filter(PersonArrivalEvent.class::isInstance).map(PersonArrivalEvent.class::cast)
+				.filter(e -> e.getLegMode().equals(TransportMode.drt)).map(e -> e.getPersonId().toString()))
+				.containsExactlyInAnyOrder("fromOnDemandStop", "fromMandatoryStop");
+	}
+
+	/** PREBOOKED: all 1800 s ahead; AD_HOC: no prebooking; MIXED: prebooking on, only the on-demand stop passenger prebooks. */
+	private enum Booking {PREBOOKED, AD_HOC, MIXED}
+
+	private record MielecRun(List<Event> events, Controler controller, DrtWithExtensionsConfigGroup drtCfg) {
+	}
+
+	/** One line on Mielec with two passengers to its last stop; the one at mandatory stop S2 departs at the given time. */
+	private MielecRun run(Path inputDir, Booking booking, double mandatoryStopDeparture) {
+		Id.resetCaches();
+		URL configUrl = IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("mielec"), "mielec_stop_based_drt_config.xml");
+		Config config = ConfigUtils.loadConfig(configUrl, new MultiModeDrtConfigGroup(DrtWithExtensionsConfigGroup::new),
+				new DvrpConfigGroup(), new OTFVisConfigGroup());
+		config.controller().setOutputDirectory(utils.getOutputDirectory());
+		config.controller().setOverwriteFileSetting(OutputDirectoryHierarchy.OverwriteFileSetting.deleteDirectoryIfExists);
+		config.controller().setLastIteration(0);
+		config.controller().setWriteEventsInterval(0);
+		config.controller().setDumpDataAtEnd(false);
+		config.plans().setInputFile(null);
+
+		DrtWithExtensionsConfigGroup drtCfg = (DrtWithExtensionsConfigGroup)DrtConfigGroup.getSingleModeDrtConfig(config);
+		if (booking != Booking.AD_HOC) {
+			drtCfg.addParameterSet(new PrebookingParams());
+		}
+		DrtOptimizationConstraintsSetImpl constraints = drtCfg.addOrGetDrtOptimizationConstraintsParams()
+				.addOrGetDefaultDrtOptimizationConstraintsSet();
+		constraints.setMaxWaitTime(1200);
+		// no travel time limit from the direct ride: the line has detours by design
+		constraints.setMaxTravelTimeAlpha(1000);
+		constraints.setMaxTravelTimeBeta(100_000);
+
+		Scenario scenario = DrtControlerCreator.createScenarioWithDrtRouteFactory(config);
+		ScenarioUtils.loadScenario(scenario);
+		String scheduleFile = inputDir.resolve("line-schedule.xml").toString();
+		new TransitScheduleWriter(createLineSchedule(scenario)).writeFile(scheduleFile);
+		drtCfg.setTransitStopFile(scheduleFile);
+		drtCfg.addParameterSet(new FlexibleTransitParams()
+				.setStopFlexibility(StopFlexibility.segments).setRequiredCapacity("1"));
+		addPerson(scenario, "fromOnDemandStop", "279", "193", LINE_DEPARTURE + 120);
+		addPerson(scenario, "fromMandatoryStop", "211", "193", mandatoryStopDeparture);
+		if (booking == Booking.MIXED) {
+			Activity origin = (Activity)scenario.getPopulation().getPersons().get(Id.createPersonId("fromOnDemandStop"))
+					.getSelectedPlan().getPlanElements().getFirst();
+			AttributeBasedPrebookingLogic.setSubmissionTime(drtCfg.getMode(), origin, LINE_DEPARTURE + 120 - 1800);
+		}
+
+		Controler controller = DrtControlerCreator.createControler(config, scenario, false);
+		switch (booking) {
+			case PREBOOKED -> ProbabilityBasedPrebookingLogic.install(controller, drtCfg, 1, 1800);
+			case MIXED -> controller.addOverridingQSimModule(AttributeBasedPrebookingLogic.createModule(drtCfg));
+			case AD_HOC -> { }
+		}
+		FlexibleTransit.install(controller, drtCfg);
+
+		List<Event> events = new ArrayList<>();
+		controller.addOverridingModule(new AbstractModule() {
+			@Override
+			public void install() {
+				addEventHandlerBinding().toInstance((BasicEventHandler)events::add);
+			}
+		});
+		controller.run();
+		return new MielecRun(events, controller, drtCfg);
+	}
+
 	private static TransitSchedule createLineSchedule(Scenario scenario) {
 		TransitSchedule schedule = scenario.getTransitSchedule();
 		TransitScheduleFactory f = schedule.getFactory();
