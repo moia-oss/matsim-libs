@@ -117,7 +117,7 @@ class FlexibleTransitMielecTest {
 		String scheduleFile = inputDir.resolve("line-schedule.xml").toString();
 		new TransitScheduleWriter(createLineSchedule(scenario)).writeFile(scheduleFile);
 		drtCfg.setTransitStopFile(scheduleFile);
-		drtCfg.addParameterSet(new FlexibleTransitParams().setLineScheduleFile(scheduleFile)
+		drtCfg.addParameterSet(new FlexibleTransitParams()
 				.setStopFlexibility(StopFlexibility.segments).setRequiredCapacity("1"));
 		addPerson(scenario, "fromOnDemandStop", "279", "193", LINE_DEPARTURE + 120);
 		addPerson(scenario, "fromMandatoryStop", "211", "193", LINE_DEPARTURE + 600);

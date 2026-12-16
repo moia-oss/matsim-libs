@@ -187,7 +187,6 @@ public class RunKelheim {
 				"flex-transit",
 				"prebooking",
 				"prebooking-logic",
-				"line-schedule",
 				"stop-flexibility",
 				"enforce-max-wait",
 				"limit-travel-time"
@@ -380,7 +379,6 @@ public class RunKelheim {
 			return;
 		}
 		FlexibleTransitParams params = addKelheimFlexParams(drtCfg);
-		cmd.getOption("line-schedule").ifPresent(params::setLineScheduleFile);
 		cmd.getOption("stop-flexibility").map(StopFlexibility::valueOf).ifPresent(params::setStopFlexibility);
 		cmd.getOption("enforce-max-wait").map(Boolean::parseBoolean).ifPresent(params::setEnforceMaxWait);
 		cmd.getOption("limit-travel-time").map(Boolean::parseBoolean).ifPresent(params::setLimitTravelTime);
@@ -393,7 +391,6 @@ public class RunKelheim {
 	public static FlexibleTransitParams addKelheimFlexParams(DrtWithExtensionsConfigGroup drtCfg) {
 		return drtCfg.getFlexibleTransitParams().orElseGet(() -> {
 			FlexibleTransitParams params = new FlexibleTransitParams()
-					.setLineScheduleFile(drtCfg.getTransitStopFile())
 					.setStopFlexibility(STOP_FLEXIBILITY)
 					.setRequiredCapacity("1"); // one passenger seat (the load type is passengers, wheelchairs)
 			drtCfg.addParameterSet(params);

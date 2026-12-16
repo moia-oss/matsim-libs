@@ -40,8 +40,7 @@ class RunKelheimFlexOptionsTest {
 		RunKelheim.applyFlexOptions(RunKelheim.parseArgs(new String[0]), drt, true);
 
 		FlexibleTransitParams params = drt.getFlexibleTransitParams().orElseThrow();
-		// as before: lines from the drt transit stop file, on-demand stops allowed (former allow-on-demand=true), max wait enforced
-		assertThat(params.getLineScheduleFile()).isEqualTo("stops.xml");
+		// as before: on-demand stops allowed (former allow-on-demand=true), max wait enforced; lines from the transit stop file
 		assertThat(params.getStopFlexibility()).isEqualTo(StopFlexibility.stopNetwork);
 		assertThat(params.isEnforceMaxWait()).isTrue();
 		// as the former install argument: one passenger seat, no wheelchair place
@@ -52,13 +51,12 @@ class RunKelheimFlexOptionsTest {
 	@Test
 	void optionsOverrideTheSet() throws CommandLine.ConfigurationException {
 		DrtWithExtensionsConfigGroup drt = drtWithStops();
-		drt.addParameterSet(new FlexibleTransitParams().setLineScheduleFile("old.xml").setStopFlexibility(StopFlexibility.stopNetwork));
+		drt.addParameterSet(new FlexibleTransitParams().setStopFlexibility(StopFlexibility.stopNetwork));
 
-		RunKelheim.applyFlexOptions(RunKelheim.parseArgs(new String[]{"--line-schedule", "lines.xml",
+		RunKelheim.applyFlexOptions(RunKelheim.parseArgs(new String[]{
 				"--stop-flexibility", "none", "--enforce-max-wait", "false", "--limit-travel-time", "true"}), drt, true);
 
 		FlexibleTransitParams params = drt.getFlexibleTransitParams().orElseThrow();
-		assertThat(params.getLineScheduleFile()).isEqualTo("lines.xml");
 		assertThat(params.getStopFlexibility()).isEqualTo(StopFlexibility.none);
 		assertThat(params.isEnforceMaxWait()).isFalse();
 		assertThat(params.isLimitTravelTime()).isTrue();
