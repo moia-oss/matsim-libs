@@ -108,7 +108,7 @@ class FlexibleTransitStopTimeCalculatorTest {
 		TransitStopFacility facility = f.createTransitStopFacility(Id.create("s", TransitStopFacility.class), new Coord(0, 0),
 				false);
 		facility.setLinkId(Id.createLinkId("l"));
-		TransitRouteStop stop = f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).build();
+		TransitRouteStop stop = f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build();
 		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(stop), "flex");
 		Departure departure = f.createDeparture(Id.create("d", Departure.class), BEGIN);
 		route.addDeparture(departure);

@@ -308,8 +308,8 @@ class LineServiceManagerOngoingDriveTest {
 		schedule.addStopFacility(s1);
 		schedule.addStopFacility(s2);
 
-		TransitRouteStop rs1 = f.createTransitRouteStop(s1, 0, 0);
-		TransitRouteStop rs2 = f.createTransitRouteStop(s2, 300, 300);
+		TransitRouteStop rs1 = f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build();
+		TransitRouteStop rs2 = f.createTransitRouteStopBuilder(s2).arrivalOffset(300).departureOffset(300).latestDepartureOffset(300).build();
 		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(rs1, rs2), "flex");
 		Departure departure = f.createDeparture(Id.create("d", Departure.class), LINE_DEPARTURE);
 		route.addDeparture(departure);

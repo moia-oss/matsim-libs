@@ -373,7 +373,7 @@ class SegmentFilterTest {
 	}
 
 	private TransitRouteStop mandatory(TransitStopFacility facility) {
-		return f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).build();
+		return f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build();
 	}
 
 	private TransitRouteStop onDemand(TransitStopFacility facility) {

@@ -25,17 +25,17 @@ import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 
 /**
  * How a flexible line service reads the time fields of a mandatory route stop, as offsets from the departure of the
- * service:
+ * service. Each field has one role:
  * <ul>
- * <li>latest arrival: the arrival offset; at the first mandatory stop the latest departure (no passenger of the service arrives
- * there, and the service may start until its latest departure); at the last mandatory stop the latest departure offset if set
- * (it is the latest arrival there), else the arrival offset;</li>
- * <li>earliest departure: the departure offset if the stop awaits its departure time, else none;</li>
- * <li>latest departure: the latest departure offset if set, else the departure offset.</li>
+ * <li>{@code arrivalOffset}: the latest arrival;</li>
+ * <li>{@code departureOffset}: the timetable time; with {@code awaitDeparture} also the earliest departure (the vehicle does
+ * not leave before it), without it the vehicle may leave earlier;</li>
+ * <li>{@code latestDepartureOffset}: the latest departure; required at every mandatory stop ({@link FlexRouteSpec#of}).</li>
  * </ul>
- * The earliest arrival has no field: it follows from the drive from the previous stop. A missing arrival or departure offset
- * falls back to the other one, as transit schedules usually omit the arrival at the first stop and the departure at the last;
- * {@link FlexRouteSpec#of} rejects mandatory stops with neither.
+ * Two stops differ: at the first mandatory stop no passenger of the service arrives, so its latest arrival is its latest
+ * departure; at the last mandatory stop no one departs, so {@code latestDepartureOffset} is its latest arrival. The earliest
+ * arrival has no field: it follows from the drive from the previous stop. A missing arrival or departure offset falls back to
+ * the other one, as transit schedules usually omit the arrival at the first stop and the departure at the last.
  */
 public final class ScheduleTimes {
 
@@ -46,8 +46,8 @@ public final class ScheduleTimes {
 		if (isFirstStop(route, stop)) {
 			return latestDepartureOffset(stop);
 		}
-		if (isLastStop(route, stop) && stop.getLatestDepartureOffset().isDefined()) {
-			return stop.getLatestDepartureOffset().seconds();
+		if (isLastStop(route, stop)) {
+			return latestDepartureOffset(stop);
 		}
 		return arrivalOffset(stop);
 	}
@@ -56,9 +56,13 @@ public final class ScheduleTimes {
 		return stop.isAwaitDepartureTime() ? OptionalTime.defined(departureOffset(stop)) : OptionalTime.undefined();
 	}
 
+	/** @throws IllegalArgumentException if the stop has no latest departure offset */
 	public static double latestDepartureOffset(TransitRouteStop stop) {
 		OptionalTime latest = stop.getLatestDepartureOffset();
-		return latest.isDefined() ? latest.seconds() : departureOffset(stop);
+		if (latest.isUndefined()) {
+			throw new IllegalArgumentException("Mandatory stop " + stop.getStopFacility().getId() + " has no latestDepartureOffset");
+		}
+		return latest.seconds();
 	}
 
 	/** The arrival offset, or the departure offset if the stop has no arrival offset. */

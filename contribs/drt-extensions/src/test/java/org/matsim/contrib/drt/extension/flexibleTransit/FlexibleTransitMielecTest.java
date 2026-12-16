@@ -267,10 +267,10 @@ class FlexibleTransitMielecTest {
 		TransitStopFacility s3 = stop(scenario, "S3", "193");
 
 		List<TransitRouteStop> stops = List.of(
-				f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0).build(),
+				f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build(),
 				f.createTransitRouteStopBuilder(o1).onDemand(true).build(),
-				f.createTransitRouteStopBuilder(s2).arrivalOffset(OFFSET_S2).departureOffset(OFFSET_S2).build(),
-				f.createTransitRouteStopBuilder(s3).arrivalOffset(OFFSET_S3).departureOffset(OFFSET_S3).build());
+				f.createTransitRouteStopBuilder(s2).arrivalOffset(OFFSET_S2).departureOffset(OFFSET_S2).latestDepartureOffset(OFFSET_S2).build(),
+				f.createTransitRouteStopBuilder(s3).arrivalOffset(OFFSET_S3).departureOffset(OFFSET_S3).latestDepartureOffset(OFFSET_S3).build());
 		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, stops, "flex");
 		route.addDeparture(f.createDeparture(Id.create("d1", Departure.class), LINE_DEPARTURE));
 		TransitLine line = f.createTransitLine(Id.create("line", TransitLine.class));

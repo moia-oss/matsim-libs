@@ -140,6 +140,6 @@ class LineServiceFleetFilterTest {
 	}
 
 	private org.matsim.pt.transitSchedule.api.TransitRouteStop stop(TransitStopFacility facility) {
-		return f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).build();
+		return f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build();
 	}
 }

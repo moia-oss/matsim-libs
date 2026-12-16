@@ -97,7 +97,7 @@ class ConvertOptionalStopAttributesTest {
 		TransitSchedule schedule = f.createTransitSchedule();
 		List.of(a, b, c, x, y).forEach(schedule::addStopFacility);
 		List<TransitRouteStop> stops = List.of(a, b, c).stream()
-				.map(s -> f.createTransitRouteStopBuilder(s).arrivalOffset(0).departureOffset(0).build()).toList();
+				.map(s -> f.createTransitRouteStopBuilder(s).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build()).toList();
 		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, stops, "flex");
 		route.setDescription("desc");
 		route.addDeparture(f.createDeparture(Id.create("d", Departure.class), 3600));

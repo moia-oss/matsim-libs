@@ -68,8 +68,8 @@ class FixedStopTaskTest {
 	@Test
 	void awaitDepartureHoldsTheVehicleUntilTheDepartureOffset() {
 		TransitRouteStop mid = f.createTransitRouteStopBuilder(s1).arrivalOffset(420).departureOffset(510)
-				.awaitDepartureTime(true).build();
-		TransitRoute route = route(first(), mid, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).build());
+				.awaitDepartureTime(true).latestDepartureOffset(510).build();
+		TransitRoute route = route(first(), mid, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build());
 
 		FixedStopTask task = fixedStop(route, mid, DEPARTURE + 400);
 		assertThat(task.calcEarliestDepartureTime()).isEqualTo(DEPARTURE + 510);
@@ -79,7 +79,7 @@ class FixedStopTaskTest {
 	void fixedStopTaskUsesTheLatestDepartureOffset() {
 		TransitRouteStop mid = f.createTransitRouteStopBuilder(s1).arrivalOffset(420).departureOffset(510)
 				.latestDepartureOffset(600).build();
-		TransitRoute route = route(first(), mid, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).build());
+		TransitRoute route = route(first(), mid, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build());
 
 		FixedStopTask task = fixedStop(route, mid, DEPARTURE + 400);
 		assertThat(task.calcLatestArrivalTime()).isEqualTo(DEPARTURE + 420);
@@ -92,7 +92,7 @@ class FixedStopTaskTest {
 	void latestArrivalAtTheFirstStopIsItsLatestDeparture() {
 		TransitRouteStop first = f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0)
 				.latestDepartureOffset(300).build();
-		TransitRoute route = route(first, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).build());
+		TransitRoute route = route(first, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build());
 
 		assertThat(fixedStop(route, first, DEPARTURE - 60).calcLatestArrivalTime()).isEqualTo(DEPARTURE + 300);
 	}
@@ -102,7 +102,7 @@ class FixedStopTaskTest {
 		TransitRouteStop onDemand = f.createTransitRouteStopBuilder(s1).arrivalOffset(420).departureOffset(510)
 				.onDemand(true).build();
 		TransitSchedule schedule = schedule(route(onDemand,
-				f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).build()));
+				f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build()));
 		FlexibleTransitVehicleSelectionStrategy none = (now, entries, chain) -> java.util.Optional.empty();
 		Fleet fleet = com.google.common.collect.ImmutableMap::<Id<DvrpVehicle>, DvrpVehicle>of;
 
@@ -114,7 +114,7 @@ class FixedStopTaskTest {
 	// ---------------------------------------------------------------------------------------------------------------
 
 	private TransitRouteStop first() {
-		return f.createTransitRouteStopBuilder(s2).arrivalOffset(0).departureOffset(0).build();
+		return f.createTransitRouteStopBuilder(s2).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build();
 	}
 
 	private FixedStopTask fixedStop(TransitRoute route, TransitRouteStop stop, double begin) {

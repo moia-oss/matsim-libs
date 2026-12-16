@@ -107,11 +107,11 @@ class FlexibleTransitStayTaskEndTimeCalculatorTest {
 				false);
 		facility.setLinkId(Id.createLinkId("l"));
 		TransitRouteStop stop = f.createTransitRouteStopBuilder(facility).arrivalOffset(900).departureOffset(DEPARTURE_OFFSET)
-				.awaitDepartureTime(awaitDeparture).build();
+				.awaitDepartureTime(awaitDeparture).latestDepartureOffset(DEPARTURE_OFFSET).build();
 		TransitStopFacility endFacility = f.createTransitStopFacility(Id.create("e", TransitStopFacility.class), new Coord(0, 0),
 				false);
 		endFacility.setLinkId(Id.createLinkId("e"));
-		TransitRouteStop end = f.createTransitRouteStopBuilder(endFacility).arrivalOffset(1800).departureOffset(1800).build();
+		TransitRouteStop end = f.createTransitRouteStopBuilder(endFacility).arrivalOffset(1800).departureOffset(1800).latestDepartureOffset(1800).build();
 		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(stop, end), "flex");
 		Departure departure = f.createDeparture(Id.create("d", Departure.class), DEPARTURE);
 		route.addDeparture(departure);

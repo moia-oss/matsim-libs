@@ -70,8 +70,8 @@ class LineServiceInsertionTimeCalculatorTest {
 	@Test
 	void serviceDurationWithoutArrivalOffsetAtTheFirstStop() {
 		TransitRoute usual = f.createTransitRoute(Id.create("u", TransitRoute.class), null,
-				List.of(f.createTransitRouteStopBuilder(facility("s1", "0_1")).departureOffset(300).build(),
-						f.createTransitRouteStopBuilder(facility("s2", "1_2")).arrivalOffset(900).build()), "flex");
+				List.of(f.createTransitRouteStopBuilder(facility("s1", "0_1")).departureOffset(300).latestDepartureOffset(300).build(),
+						f.createTransitRouteStopBuilder(facility("s2", "1_2")).arrivalOffset(900).latestDepartureOffset(900).build()), "flex");
 		Departure departure = f.createDeparture(Id.create("d", Departure.class), 3600);
 		LineService service = new LineService(f.createTransitLine(Id.create("line", TransitLine.class)), usual, departure);
 
@@ -127,8 +127,8 @@ class LineServiceInsertionTimeCalculatorTest {
 		TransitStopFacility a = facility("s1", "0_1");
 		TransitStopFacility b = facility("s2", "1_2");
 		TransitStopFacility c = facility("s3", "0_1");
-		return f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(f.createTransitRouteStop(a, 300, 300),
-				f.createTransitRouteStop(b, 600, 600), f.createTransitRouteStop(c, 900, 900)), "flex");
+		return f.createTransitRoute(Id.create("r", TransitRoute.class), null, List.of(f.createTransitRouteStopBuilder(a).arrivalOffset(300).departureOffset(300).latestDepartureOffset(300).build(),
+				f.createTransitRouteStopBuilder(b).arrivalOffset(600).departureOffset(600).latestDepartureOffset(600).build(), f.createTransitRouteStopBuilder(c).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build()), "flex");
 	}
 
 	private TransitStopFacility facility(String id, String linkId) {

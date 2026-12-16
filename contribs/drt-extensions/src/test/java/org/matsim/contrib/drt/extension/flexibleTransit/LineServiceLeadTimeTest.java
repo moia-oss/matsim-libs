@@ -71,7 +71,7 @@ class LineServiceLeadTimeTest {
 		stop.setLinkId(Id.createLinkId("s"));
 		schedule.addStopFacility(stop);
 		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null,
-				List.of(f.createTransitRouteStopBuilder(stop).arrivalOffset(0).departureOffset(0).build()), "flex");
+				List.of(f.createTransitRouteStopBuilder(stop).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build()), "flex");
 		route.addDeparture(f.createDeparture(Id.create("d", Departure.class), departure));
 		TransitLine line = f.createTransitLine(Id.create("l", TransitLine.class));
 		line.addRoute(route);

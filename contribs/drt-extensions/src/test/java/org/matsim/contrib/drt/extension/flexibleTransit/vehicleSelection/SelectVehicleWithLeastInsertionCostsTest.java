@@ -156,7 +156,7 @@ class SelectVehicleWithLeastInsertionCostsTest {
 			TransitStopFacility facility = f.createTransitStopFacility(Id.create(id + stopId, TransitStopFacility.class), null,
 					false);
 			facility.setLinkId(Id.createLinkId(id + stopId));
-			stops.add(f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).build());
+			stops.add(f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build());
 		}
 		TransitRoute route = f.createTransitRoute(Id.create(id, TransitRoute.class), null, stops, "flex");
 		Departure departure = f.createDeparture(Id.create(id, Departure.class), departureTime);
@@ -179,7 +179,7 @@ class SelectVehicleWithLeastInsertionCostsTest {
 		TransitStopFacility stop = f.createTransitStopFacility(Id.create("s", TransitStopFacility.class), null, false);
 		stop.setLinkId(Id.createLinkId("s"));
 		TransitRoute route = f.createTransitRoute(Id.create("r", TransitRoute.class), null,
-				List.of(f.createTransitRouteStopBuilder(stop).arrivalOffset(0).departureOffset(0).build()), "flex");
+				List.of(f.createTransitRouteStopBuilder(stop).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build()), "flex");
 		Departure departure = f.createDeparture(Id.create("d", Departure.class), 3600);
 		route.addDeparture(departure);
 		TransitLine line = f.createTransitLine(Id.create("l", TransitLine.class));
