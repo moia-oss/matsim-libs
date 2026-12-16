@@ -38,7 +38,6 @@ import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.run.DrtControlerCreator;
 import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
 import org.matsim.contrib.dvrp.load.DvrpLoadType;
-import org.matsim.contrib.dvrp.load.IntegersLoad;
 import org.matsim.contrib.dvrp.run.AbstractDvrpModeModule;
 import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
 import org.matsim.contrib.zone.skims.DvrpTravelTimeMatrixParams;
@@ -395,7 +394,8 @@ public class RunKelheim {
 		return drtCfg.getFlexibleTransitParams().orElseGet(() -> {
 			FlexibleTransitParams params = new FlexibleTransitParams()
 					.setLineScheduleFile(drtCfg.getTransitStopFile())
-					.setStopFlexibility(STOP_FLEXIBILITY);
+					.setStopFlexibility(STOP_FLEXIBILITY)
+					.setRequiredCapacity("1"); // one passenger seat (the load type is passengers, wheelchairs)
 			drtCfg.addParameterSet(params);
 			return params;
 		});
@@ -421,8 +421,7 @@ public class RunKelheim {
 				case NONE -> { }
 			}
 
-			IntegersLoad minimumRequiredCapacityForLineService = new PassengersAndWavLoadType().getLoad(1, 0);
-			FlexibleTransit.install(controller, drtConfigGroup, minimumRequiredCapacityForLineService);
+			FlexibleTransit.install(controller, drtConfigGroup);
 		}
 	}
 }

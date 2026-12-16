@@ -34,7 +34,7 @@ import org.matsim.contrib.drt.schedule.DrtTaskFactory;
 import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
 import org.matsim.contrib.drt.vrpagent.DrtActionCreator;
 import org.matsim.contrib.dvrp.fleet.Fleet;
-import org.matsim.contrib.dvrp.load.DvrpLoad;
+import org.matsim.contrib.dvrp.load.DvrpLoadType;
 import org.matsim.contrib.dvrp.router.TimeAsTravelDisutility;
 import org.matsim.contrib.dvrp.run.AbstractDvrpModeQSimModule;
 import org.matsim.contrib.dvrp.schedule.ScheduleTimingUpdater;
@@ -60,18 +60,11 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 
 	private final DrtConfigGroup drtCfg;
 	private final FlexibleTransitParams flexParams;
-	private final DvrpLoad requiredCapacity;
-
-	/**
-	 * @param flexParams       the flexible transit parameters of the mode
-	 * @param requiredCapacity vehicle capacity needed to run a line service; a line service is only inserted into a vehicle
-	 *                         schedule where no passenger is on board. Vehicle capacities can change over time.
-	 */
-	public LineServiceQSimModule(DrtConfigGroup drtCfg, FlexibleTransitParams flexParams, DvrpLoad requiredCapacity) {
+	/** @param flexParams the flexible transit parameters of the mode */
+	LineServiceQSimModule(DrtConfigGroup drtCfg, FlexibleTransitParams flexParams) {
 		super(drtCfg.getMode());
 		this.drtCfg = drtCfg;
 		this.flexParams = flexParams;
-		this.requiredCapacity = requiredCapacity;
 	}
 
 	@Override
@@ -84,7 +77,7 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 			LeastCostPathCalculator router = new SpeedyALTFactory().createPathCalculator(network,
 					new TimeAsTravelDisutility(travelTime), travelTime);
 			return new SelectVehicleWithLeastInsertionCosts(new LineServiceInsertionTimeCalculator(router, travelTime, network),
-					network, requiredCapacity);
+					network, flexParams.getRequiredCapacity(getter.getModal(DvrpLoadType.class)));
 		})).asEagerSingleton();
 
 		bindModal(LineServiceManager.class).toProvider(modalProvider(getter -> {

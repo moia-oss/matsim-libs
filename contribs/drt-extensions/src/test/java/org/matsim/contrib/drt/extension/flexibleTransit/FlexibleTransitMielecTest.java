@@ -48,7 +48,6 @@ import org.matsim.contrib.drt.prebooking.logic.ProbabilityBasedPrebookingLogic;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.run.DrtControlerCreator;
 import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
-import org.matsim.contrib.dvrp.load.IntegerLoadType;
 import org.matsim.contrib.dvrp.passenger.PassengerRequestRejectedEvent;
 import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
 import org.matsim.contrib.dvrp.run.DvrpModes;
@@ -119,13 +118,13 @@ class FlexibleTransitMielecTest {
 		new TransitScheduleWriter(createLineSchedule(scenario)).writeFile(scheduleFile);
 		drtCfg.setTransitStopFile(scheduleFile);
 		drtCfg.addParameterSet(new FlexibleTransitParams().setLineScheduleFile(scheduleFile)
-				.setStopFlexibility(StopFlexibility.segments));
+				.setStopFlexibility(StopFlexibility.segments).setRequiredCapacity("1"));
 		addPerson(scenario, "fromOnDemandStop", "279", "193", LINE_DEPARTURE + 120);
 		addPerson(scenario, "fromMandatoryStop", "211", "193", LINE_DEPARTURE + 600);
 
 		Controler controller = DrtControlerCreator.createControler(config, scenario, false);
 		ProbabilityBasedPrebookingLogic.install(controller, drtCfg, 1, 1800);
-		FlexibleTransit.install(controller, drtCfg, new IntegerLoadType("passengers").fromInt(1));
+		FlexibleTransit.install(controller, drtCfg);
 
 		List<Event> events = new ArrayList<>();
 		controller.addOverridingModule(new AbstractModule() {

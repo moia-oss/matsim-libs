@@ -44,6 +44,9 @@ class RunKelheimFlexOptionsTest {
 		assertThat(params.getLineScheduleFile()).isEqualTo("stops.xml");
 		assertThat(params.getStopFlexibility()).isEqualTo(StopFlexibility.stopNetwork);
 		assertThat(params.isEnforceMaxWait()).isTrue();
+		// as the former install argument: one passenger seat, no wheelchair place
+		assertThat(params.getRequiredCapacity(new PassengersAndWavLoadType()))
+				.isEqualTo(new PassengersAndWavLoadType().getLoad(1, 0));
 	}
 
 	@Test
