@@ -42,6 +42,7 @@ import org.matsim.contrib.dvrp.schedule.Task;
 import org.matsim.contrib.dvrp.tracker.OnlineDriveTaskTracker;
 import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.TravelTime;
+import org.matsim.core.utils.misc.OptionalTime;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 
 import com.google.common.base.Preconditions;
@@ -59,12 +60,19 @@ final class LineServiceScheduler {
 	private final TravelTime travelTime;
 	private final LeastCostPathCalculator router;
 	private final DrtTaskFactory taskFactory;
+	private final double firstStopBoardingTime;
 
-	LineServiceScheduler(Network network, TravelTime travelTime, LeastCostPathCalculator router, DrtTaskFactory taskFactory) {
+	/**
+	 * @param firstStopBoardingTime how long before the departure the first stop of a service begins if the vehicle is early, so
+	 *                              that boarding ends at the departure time (the drt stop duration)
+	 */
+	LineServiceScheduler(Network network, TravelTime travelTime, LeastCostPathCalculator router, DrtTaskFactory taskFactory,
+			double firstStopBoardingTime) {
 		this.network = network;
 		this.travelTime = travelTime;
 		this.router = router;
 		this.taskFactory = taskFactory;
+		this.firstStopBoardingTime = firstStopBoardingTime;
 	}
 
 	void insert(LineServiceChain chain, LineServiceInsertion insertion, double now) {
@@ -141,13 +149,13 @@ final class LineServiceScheduler {
 			schedule.addTask(taskFactory.createDriveTask(vehicle, pathToService, DrtDriveTask.TYPE));
 		}
 
+		// an early vehicle waits before the first stop (a stay, which the insertion counts as buffer) and begins the stop the
+		// boarding time before the departure, so that boarding ends at the departure time; it leaves not before it
 		double serviceStartTime = lineService.getDeparture().getDepartureTime();
-		if (pathToService.getArrivalTime() < serviceStartTime) {
-			schedule.addTask(taskFactory.createStayTask(vehicle, pathToService.getArrivalTime(), serviceStartTime, startLink));
+		double stopBeginTime = Math.max(serviceStartTime - firstStopBoardingTime, pathToService.getArrivalTime());
+		if (pathToService.getArrivalTime() < stopBeginTime) {
+			schedule.addTask(taskFactory.createStayTask(vehicle, pathToService.getArrivalTime(), stopBeginTime, startLink));
 		}
-
-		// the service starts at its first stop when the vehicle is there, not before the departure time
-		double stopBeginTime = Math.max(serviceStartTime, pathToService.getArrivalTime());
 		Verify.verify(stopBeginTime <= serviceStartTime + ScheduleTimes.latestDepartureOffset(stops.getFirst()),
 				"Vehicle %s reaches the first stop of route %s at %s, after its latest departure",
 				vehicle.getId(), lineService.getRoute().getId(), stopBeginTime);
@@ -173,8 +181,9 @@ final class LineServiceScheduler {
 			}
 
 			double minimumStopDurationEndTime = stopBeginTime + stop.getMinimumStopDuration();
-			double stopEndTime = ScheduleTimes.earliestDepartureOffset(stop).isDefined() ?
-					Math.max(serviceStartTime + ScheduleTimes.earliestDepartureOffset(stop).seconds(), minimumStopDurationEndTime) :
+			OptionalTime earliestDepartureOffset = ScheduleTimes.earliestDepartureOffset(lineService.getRoute(), stop);
+			double stopEndTime = earliestDepartureOffset.isDefined() ?
+					Math.max(serviceStartTime + earliestDepartureOffset.seconds(), minimumStopDurationEndTime) :
 					minimumStopDurationEndTime;
 
 			DrtStopTask stopTask = new FixedStopTask(stopBeginTime, stopEndTime, link, stop, lineService);

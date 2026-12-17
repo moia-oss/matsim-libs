@@ -21,6 +21,7 @@ package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.contrib.drt.schedule.DefaultDrtStopTask;
+import org.matsim.core.utils.misc.OptionalTime;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 
 /**
@@ -75,8 +76,9 @@ public class FixedStopTask extends DefaultDrtStopTask {
 
 	private double earliestDepartureTime(double beginTime, double latestDepartureTime) {
 		double minimumStopDurationEndTime = beginTime + stop.getMinimumStopDuration();
-		double scheduleEarliest = ScheduleTimes.earliestDepartureOffset(stop).isDefined() ?
-				Math.max(getRouteDepartureTime() + ScheduleTimes.earliestDepartureOffset(stop).seconds(), minimumStopDurationEndTime) :
+		OptionalTime earliestDepartureOffset = ScheduleTimes.earliestDepartureOffset(lineService.getRoute(), stop);
+		double scheduleEarliest = earliestDepartureOffset.isDefined() ?
+				Math.max(getRouteDepartureTime() + earliestDepartureOffset.seconds(), minimumStopDurationEndTime) :
 				minimumStopDurationEndTime;
 
 		double passengerEarliest = getPickupRequests().values().stream()

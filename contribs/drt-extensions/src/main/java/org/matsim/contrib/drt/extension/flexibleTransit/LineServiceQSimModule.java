@@ -99,6 +99,7 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 					getter.get(EventsManager.class),
 					getter.getModal(DrtTaskFactory.class),
 					flexParams.getLineServiceLeadTime(),
+					drtCfg.getStopDuration(),
 					getMode()
 					);
 				})
