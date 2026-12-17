@@ -73,8 +73,20 @@ class LineServiceManager {
 			Network network, TravelTime travelTime, LeastCostPathCalculator router, ForkJoinPool forkJoinPool,
 			VehicleEntry.EntryFactory vehicleEntryFactory, Fleet fleet, EventsManager eventsManager, DrtTaskFactory taskFactory,
 			double leadTimeS, String mode) {
+		this(transitSchedule, insertionStrategy, network, travelTime, router, forkJoinPool, vehicleEntryFactory, fleet,
+				eventsManager, taskFactory, leadTimeS, 0, mode);
+	}
+
+	/**
+	 * @param firstStopBoardingTime how long before the departure the first stop of a service begins if the vehicle is early,
+	 *                              so that boarding ends at the departure time (the drt stop duration)
+	 */
+	public LineServiceManager(TransitSchedule transitSchedule, FlexibleTransitVehicleSelectionStrategy insertionStrategy,
+			Network network, TravelTime travelTime, LeastCostPathCalculator router, ForkJoinPool forkJoinPool,
+			VehicleEntry.EntryFactory vehicleEntryFactory, Fleet fleet, EventsManager eventsManager, DrtTaskFactory taskFactory,
+			double leadTimeS, double firstStopBoardingTime, String mode) {
 		this.dispatcher = new LineServiceDispatcher(LineServiceChains.of(transitSchedule), leadTimeS, insertionStrategy);
-		this.scheduler = new LineServiceScheduler(network, travelTime, router, taskFactory);
+		this.scheduler = new LineServiceScheduler(network, travelTime, router, taskFactory, firstStopBoardingTime);
 		this.mode = mode;
 		this.forkJoinPool = forkJoinPool;
 		this.vehicleEntryFactory = vehicleEntryFactory;

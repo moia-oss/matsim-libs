@@ -29,7 +29,8 @@ import org.matsim.pt.transitSchedule.api.TransitRouteStop;
  * <ul>
  * <li>{@code arrivalOffset}: the latest arrival;</li>
  * <li>{@code departureOffset}: the timetable time; with {@code awaitDeparture} also the earliest departure (the vehicle does
- * not leave before it), without it the vehicle may leave earlier;</li>
+ * not leave before it), without it the vehicle may leave earlier, at the first mandatory stop not before the departure time
+ * of the service;</li>
  * <li>{@code latestDepartureOffset}: the latest departure; required at every mandatory stop ({@link FlexRouteSpec#of}).</li>
  * </ul>
  * Two stops differ: at the first mandatory stop no passenger of the service arrives, so its latest arrival is its latest
@@ -53,8 +54,15 @@ public final class ScheduleTimes {
 		return arrivalOffset(stop);
 	}
 
-	public static OptionalTime earliestDepartureOffset(TransitRouteStop stop) {
-		return stop.isAwaitDepartureTime() ? OptionalTime.defined(departureOffset(stop)) : OptionalTime.undefined();
+	/**
+	 * The earliest departure: with {@code awaitDeparture} the departure offset. Without it there is none, except at the first
+	 * mandatory stop, where it is 0: a service does not start before the departure time of its {@code Departure}.
+	 */
+	public static OptionalTime earliestDepartureOffset(TransitRoute route, TransitRouteStop stop) {
+		if (stop.isAwaitDepartureTime()) {
+			return OptionalTime.defined(departureOffset(stop));
+		}
+		return isFirstStop(route, stop) ? OptionalTime.zeroSeconds() : OptionalTime.undefined();
 	}
 
 	/** @throws IllegalArgumentException if the stop has no latest departure offset */

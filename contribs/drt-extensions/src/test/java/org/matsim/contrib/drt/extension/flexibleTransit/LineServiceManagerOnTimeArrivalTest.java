@@ -21,6 +21,7 @@ package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +37,10 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
+import org.matsim.contrib.drt.passenger.DrtRequest;
+import org.matsim.contrib.drt.stops.PrebookingStopTimeCalculator;
+import org.matsim.contrib.drt.stops.StaticPassengerStopDurationProvider;
+import org.matsim.contrib.drt.stops.StopTimeCalculator;
 import org.matsim.contrib.drt.optimizer.Waypoint;
 import org.matsim.contrib.drt.schedule.DrtStayTask;
 import org.matsim.contrib.drt.schedule.DrtTaskFactory;
@@ -117,6 +122,48 @@ class LineServiceManagerOnTimeArrivalTest {
 				.map(FixedStopTask.class::cast).toList();
 		assertThat(lineStops).hasSize(2);
 		assertThat(lineStops.getLast().getBeginTime()).isEqualTo(LINE_DEPARTURE + driveTime);
+	}
+
+	/**
+	 * An early vehicle begins the first stop the boarding time (drt stop duration) before the departure, so a passenger boards
+	 * during the wait and the vehicle leaves at the departure time. The wait before stays a stay task, which the insertion counts
+	 * as buffer. Before, the stop began at the departure time: boarding ended after it, after the latest departure if that is the
+	 * departure time (BVG loops), and the boarding check rejected every pickup there.
+	 */
+	@Test
+	void earlyVehicleBeginsTheFirstStopTheBoardingTimeBeforeTheDeparture() {
+		double boardingTime = 60;
+		Link firstStopLink = link("0_1");
+		double driveTime = VrpPaths.calcAndCreatePath(firstStopLink, link("1_2"), LINE_DEPARTURE, router, travelTime)
+				.getTravelTime();
+		DvrpVehicle vehicle = createVehicle(firstStopLink);
+		Schedule schedule = vehicle.getSchedule();
+		DrtStayTask stay = taskFactory.createStayTask(vehicle, 0, SERVICE_END, firstStopLink);
+		schedule.addTask(stay);
+		schedule.nextTask();
+		VehicleEntry entry = new VehicleEntry(vehicle,
+				new Waypoint.Start(stay, firstStopLink, NOW, loadType.getEmptyLoad()),
+				com.google.common.collect.ImmutableList.of(), new double[] { 0, 0 }, List.of(), NOW);
+		Fleet fleet = () -> com.google.common.collect.ImmutableMap.of(vehicle.getId(), vehicle);
+		FlexibleTransitVehicleSelectionStrategy insertAtIndexZero = (now, entries, chain) -> Optional.of(
+				new FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion(entries.get(vehicle.getId()), 0, 0));
+		new LineServiceManager(createTransitSchedule(driveTime), insertAtIndexZero, network, travelTime, router, pool,
+				(v, now) -> v == vehicle ? entry : null, fleet, mock(EventsManager.class), taskFactory,
+				FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME, boardingTime, "drt").doSimStep(NOW);
+
+		int firstStopIndex = schedule.getTasks().indexOf(schedule.getTasks().stream()
+				.filter(FixedStopTask.class::isInstance).findFirst().orElseThrow());
+		FixedStopTask firstStop = (FixedStopTask)schedule.getTasks().get(firstStopIndex);
+		assertThat(schedule.getTasks().get(firstStopIndex - 1)).isInstanceOf(DrtStayTask.class);
+		assertThat(firstStop.getBeginTime()).isEqualTo(LINE_DEPARTURE - boardingTime);
+		assertThat(firstStop.getEndTime()).isEqualTo(LINE_DEPARTURE);
+
+		// a prebooked passenger at the stop 120 s before the departure, boarding takes 60 s
+		DrtRequest request = mock(DrtRequest.class);
+		when(request.getEarliestStartTime()).thenReturn(LINE_DEPARTURE - 120);
+		StopTimeCalculator.Pickup pickup = new PrebookingStopTimeCalculator(StaticPassengerStopDurationProvider.of(boardingTime, 0))
+				.updateEndTimeForPickup(vehicle, firstStop, NOW, request);
+		assertThat(pickup.endTime()).isEqualTo(LINE_DEPARTURE).isLessThanOrEqualTo(firstStop.calcLatestDepartureTime());
 	}
 
 	private DvrpVehicle createVehicle(Link depot) {

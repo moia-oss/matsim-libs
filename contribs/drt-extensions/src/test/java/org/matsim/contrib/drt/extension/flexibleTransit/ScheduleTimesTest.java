@@ -50,7 +50,7 @@ class ScheduleTimesTest {
 		TransitRoute route = route(first(), mid, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build());
 
 		assertThat(ScheduleTimes.latestArrivalOffset(route, mid)).isEqualTo(420);
-		assertThat(ScheduleTimes.earliestDepartureOffset(mid).isDefined()).isFalse();
+		assertThat(ScheduleTimes.earliestDepartureOffset(route, mid).isDefined()).isFalse();
 		assertThat(ScheduleTimes.latestDepartureOffset(mid)).isEqualTo(510);
 	}
 
@@ -72,8 +72,24 @@ class ScheduleTimesTest {
 	void awaitDepartureHoldsTheVehicleUntilTheDepartureOffset() {
 		TransitRouteStop mid = f.createTransitRouteStopBuilder(s1).arrivalOffset(420).departureOffset(510)
 				.awaitDepartureTime(true).latestDepartureOffset(510).build();
+		TransitRoute route = route(first(), mid, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build());
 
-		assertThat(ScheduleTimes.earliestDepartureOffset(mid).seconds()).isEqualTo(510);
+		assertThat(ScheduleTimes.earliestDepartureOffset(route, mid).seconds()).isEqualTo(510);
+	}
+
+	/**
+	 * A service does not start before the departure time of its {@code Departure}; without awaitDeparture the vehicle may leave
+	 * the first stop before its timetable time (Kelheim: first stop 5 min after the departure).
+	 */
+	@Test
+	void firstStopIsNotLeftBeforeTheDepartureOfTheService() {
+		TransitRouteStop first = f.createTransitRouteStopBuilder(s1).arrivalOffset(300).departureOffset(300).latestDepartureOffset(300).build();
+		TransitRouteStop awaited = f.createTransitRouteStopBuilder(s1).arrivalOffset(300).departureOffset(300).awaitDepartureTime(true)
+				.latestDepartureOffset(300).build();
+		TransitRouteStop last = f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build();
+
+		assertThat(ScheduleTimes.earliestDepartureOffset(route(first, last), first).seconds()).isEqualTo(0);
+		assertThat(ScheduleTimes.earliestDepartureOffset(route(awaited, last), awaited).seconds()).isEqualTo(300);
 	}
 
 	/**
@@ -107,7 +123,7 @@ class ScheduleTimesTest {
 
 		assertThat(ScheduleTimes.arrivalOffset(first)).isEqualTo(60);
 		assertThat(ScheduleTimes.departureOffset(last)).isEqualTo(900);
-		assertThat(ScheduleTimes.earliestDepartureOffset(first).seconds()).isEqualTo(60);
+		assertThat(ScheduleTimes.earliestDepartureOffset(route, first).seconds()).isEqualTo(60);
 		assertThat(ScheduleTimes.latestArrivalOffset(route, last)).isEqualTo(900);
 		assertThat(ScheduleTimes.latestDepartureOffset(last)).isEqualTo(900);
 	}
