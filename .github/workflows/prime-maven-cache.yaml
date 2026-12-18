@@ -63,7 +63,7 @@ jobs:
       - name: Restore Maven repository
         id: restore
         if: ${{ !inputs.cold-cache }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
           key: ${{ steps.key.outputs.key }}
@@ -86,7 +86,7 @@ jobs:
 
       - name: Save Maven repository
         if: ${{ steps.restore.outputs.cache-hit != 'true' && !inputs.cold-cache }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
           key: ${{ steps.key.outputs.key }}
