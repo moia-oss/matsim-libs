@@ -33,6 +33,7 @@ import org.matsim.pt.transitSchedule.api.TransitSchedule;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -128,10 +129,20 @@ final class SegmentFilter {
 	 * request at all (as mandatory stop or within a segment). Other flexibilities serve every request.
 	 */
 	boolean serves(DrtRequest request, FlexRouteSpec spec) {
+		return serves(request, List.of(spec));
+	}
+
+	/**
+	 * As {@link #serves(DrtRequest, FlexRouteSpec)} for the departures a vehicle runs one after the other: the origin on one of
+	 * them and the destination on one of them, not necessarily the same (a ride carried over to a later departure). The order
+	 * and the segments are checked per insertion ({@link #refusal}).
+	 */
+	boolean serves(DrtRequest request, Collection<FlexRouteSpec> specs) {
 		if (stopFlexibility != StopFlexibility.segments) {
 			return true;
 		}
-		return servesLink(spec, request.getFromLink().getId()) && servesLink(spec, request.getToLink().getId());
+		return specs.stream().anyMatch(spec -> servesLink(spec, request.getFromLink().getId()))
+			&& specs.stream().anyMatch(spec -> servesLink(spec, request.getToLink().getId()));
 	}
 
 	private boolean servesLink(FlexRouteSpec spec, Id<Link> link) {

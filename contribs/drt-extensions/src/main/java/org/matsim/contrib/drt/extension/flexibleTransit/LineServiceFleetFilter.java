@@ -32,7 +32,7 @@ import java.util.Queue;
 /**
  * Passes only vehicles with an active line service to the insertion search (others get no insertion anyway, see
  * {@link LineServiceInsertionCostCalculator}), and with {@link FlexibleTransitParams.StopFlexibility#segments} only vehicles whose
- * line serves both ends of the request. Keeps the order of the fleet.
+ * departures together serve both ends of the request (not necessarily the same departure). Keeps the order of the fleet.
  */
 final class LineServiceFleetFilter implements RequestFleetFilter {
 
@@ -53,8 +53,9 @@ final class LineServiceFleetFilter implements RequestFleetFilter {
 				if (services == null) {
 					return false;
 				}
-				// any departure the vehicle runs, they may belong to different routes
-				return services.isEmpty() || services.stream().anyMatch(service -> segmentFilter.serves(request, service.getSpec()));
+				// the departures the vehicle runs together, they may belong to different routes: a passenger may board on one
+				// and alight on a later one (the ride carried over); where the stops fit in the plan the insertion check decides
+				return services.isEmpty() || segmentFilter.serves(request, services.stream().map(LineService::getSpec).toList());
 			})
 			.toList();
 	}
