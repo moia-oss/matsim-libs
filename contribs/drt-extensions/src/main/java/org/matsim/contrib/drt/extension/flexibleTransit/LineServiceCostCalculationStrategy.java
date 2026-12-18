@@ -25,12 +25,14 @@ import org.matsim.contrib.drt.optimizer.insertion.CostCalculationStrategy;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionCostCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionGenerator;
+import org.matsim.contrib.drt.optimizer.insertion.RequestVariant;
 import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
 import org.matsim.contrib.drt.passenger.DrtRequest;
 import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
 
 /**
- * Insertion cost of a request for a flexible transit mode: waiting and ride time of the new request plus the added delay of the
+ * Insertion cost of a request for a flexible transit mode: waiting and arrival of the new request, counted from its departure at
+ * the door (so that walks to and from its stops count for all its stop variants alike), plus the added delay of the
  * already accepted pickups behind the insertion point. Rejects insertions where boarding at a mandatory stop would end after
  * its latest departure (the vehicle waits for the passenger), where the pickup is later than the latest start time (only with
  * {@code enforceMaxWait}) or where the arrival or the ride duration exceeds the request's limits (only with
@@ -63,9 +65,13 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 
 		double cost = 0;
 
-		// initial cost for current request (departure time from pickup of current request)
-		cost += detourTimeInfo.pickupDetourInfo.requestPickupTime - request.getEarliestStartTime();
-		cost += detourTimeInfo.dropoffDetourInfo.requestDropoffTime - request.getEarliestStartTime();
+		// wait and arrival of the new request, both counted from its departure at the door, the same for all its stop
+		// variants (the variant's earliest start is that departure plus the walk to its pickup stop): a farther stop must
+		// not look cheaper because the passenger reaches it later; the walks are part of the trip
+		RequestVariant variant = insertion.getVariant();
+		double departureAtDoor = request.getEarliestStartTime() - variant.accessWalkDuration();
+		cost += detourTimeInfo.pickupDetourInfo.requestPickupTime - departureAtDoor;
+		cost += detourTimeInfo.dropoffDetourInfo.requestDropoffTime + variant.egressWalkDuration() - departureAtDoor;
 
 
 		if (detourTimeInfo.pickupDetourInfo.requestPickupTime > request.getLatestStartTime() && enforceMaxWait) {

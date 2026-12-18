@@ -40,6 +40,7 @@ import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator.
 import org.matsim.contrib.drt.optimizer.insertion.InsertionCostCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionGenerator.Insertion;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionGenerator.InsertionPoint;
+import org.matsim.contrib.drt.optimizer.insertion.RequestVariant;
 import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
 import org.matsim.contrib.drt.passenger.DrtRequest;
 import org.matsim.contrib.drt.schedule.DefaultDrtStopTask;
@@ -194,7 +195,7 @@ class MandatoryStopPassengerTimesTest {
 		DetourTimeInfo detour = new DetourTimeInfo(new PickupDetourInfo(vehicleDepartureTime, vehicleDepartureTime - 60, 0),
 				new DropoffDetourInfo(vehicleDepartureTime + 300, vehicleDepartureTime + 300, 0));
 		return new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), true, false)
-				.calcCost(request, new Insertion(entry, pickupPoint, dropoffPoint, null), detour);
+				.calcCost(request, new Insertion(RequestVariant.of(request), entry, pickupPoint, dropoffPoint, null), detour);
 	}
 
 	private static double cost(boolean limitTravelTime, DetourTimeInfo detour) {
@@ -210,7 +211,7 @@ class MandatoryStopPassengerTimesTest {
 		when(request.getConstraints()).thenReturn(
 				new DrtRouteConstraints(Double.POSITIVE_INFINITY, maxRideDuration, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 0, true));
 		return new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), true, limitTravelTime)
-				.calcCost(request, emptyInsertion(), detour);
+				.calcCost(request, emptyInsertion(request), detour);
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
@@ -246,11 +247,11 @@ class MandatoryStopPassengerTimesTest {
 		return accepted;
 	}
 
-	private static Insertion emptyInsertion() {
+	private static Insertion emptyInsertion(DrtRequest request) {
 		Waypoint.Start start = new Waypoint.Start(new DrtStayTask(0, 1000, link), link, 0, null);
 		VehicleEntry entry = new VehicleEntry(mock(DvrpVehicle.class), start, ImmutableList.of(), new double[2], List.of(), 0);
 		InsertionPoint pickup = new InsertionPoint(0, start, mock(Waypoint.class), mock(Waypoint.class));
 		InsertionPoint dropoff = new InsertionPoint(0, mock(Waypoint.class), mock(Waypoint.class), mock(Waypoint.class));
-		return new Insertion(entry, pickup, dropoff, null);
+		return new Insertion(RequestVariant.of(request), entry, pickup, dropoff, null);
 	}
 }
