@@ -42,6 +42,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -1253,6 +1254,12 @@ public final class ScoringConfigGroup extends ConfigGroup {
 	// CLASSES
 	// /////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	public static class ActivityParams extends ReflectiveConfigGroup implements MatsimParameters {
+
+		@Override
+		public Collection<String> getIdentifyingParameterNames() {
+			return List.of(ACTIVITY_TYPE);
+		}
+
 		// in normal pgm execution, code will presumably lock instance of PlanCalcScoreConfigGroup, but not instance of
 		// ActivityParams. I will try to pass the locked setting through the getters. kai, jun'15
 
@@ -1530,6 +1537,12 @@ public final class ScoringConfigGroup extends ConfigGroup {
 
 	public static class ModeParams extends ReflectiveConfigGroup implements MatsimParameters {
 
+		@Override
+		public Collection<String> getIdentifyingParameterNames() {
+			return List.of(MODE);
+		}
+
+
 		final static String SET_TYPE = "modeParams";
 
 		private static final String MONETARY_DISTANCE_RATE = "monetaryDistanceRate";
@@ -1700,6 +1713,12 @@ public final class ScoringConfigGroup extends ConfigGroup {
 	public enum ScoringConfigInterpretation {fromLogit}
 
 	public static class ScoringParameterSet extends ReflectiveConfigGroup {
+
+		@Override
+		public Collection<String> getIdentifyingParameterNames() {
+			return List.of("subpopulation");
+		}
+
 		public static final String SET_TYPE = "scoringParameters";
 
 		private ScoringParameterSet(final String subpopulation) {

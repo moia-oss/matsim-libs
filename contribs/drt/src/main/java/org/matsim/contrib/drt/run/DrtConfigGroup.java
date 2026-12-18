@@ -127,6 +127,11 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 	@Comment("Specifies the time interval (seconds) a vehicle gets evaluated to be send back to depot.")
 	private double returnToDepotEvaluationInterval = 60;
 
+	@Override
+	public Collection<String> getIdentifyingParameterNames() {
+		return List.of("mode");
+	}
+
 	public @NotNull OperationalScheme getOperationalScheme() {
 		return operationalScheme;
 	}

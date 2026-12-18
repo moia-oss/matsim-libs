@@ -338,6 +338,19 @@ public class ConfigUtils implements MatsimExtensionPoint {
 	public static void writeConfig( final Config config, String filename ) {
 		new ConfigWriter(config).write(filename);
 	}
+	/**
+	 * Applies a config file as a changeset to the given config: its values overwrite those in the config, everything
+	 * else stays. See {@link ConfigChangeset}. The minimal config written by {@link #writeMinimalConfig} is such a
+	 * changeset relative to the defaults.
+	 */
+	public static void applyChangeset( final Config config, final URL changeset ) {
+		ConfigChangeset.apply( config, changeset );
+	}
+
+	public static void applyChangeset( final Config config, final String changesetFile ) {
+		applyChangeset( config, IOUtils.resolveFileOrResource( changesetFile ) );
+	}
+
 	public static void writeMinimalConfig( final Config config, String filename ) {
 		new ConfigWriter(config,Verbosity.minimal).write(filename);
 	}

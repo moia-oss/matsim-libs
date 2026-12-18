@@ -20,7 +20,10 @@
 
 package org.matsim.contrib.common.util;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -127,6 +130,18 @@ public abstract class ReflectiveConfigGroupWithConfigurableParameterSets extends
 		definition.setter.accept(null);
 		Verify.verify(super.removeParameterSet(set));
 		return true;
+	}
+
+	/**
+	 * A type shares its slot with the alternative types of the same definition, e.g. one of several insertion
+	 * searches: a new set replaces the set that holds the slot.
+	 */
+	@Override
+	protected Collection<? extends ConfigGroup> getParameterSetsReplacedBy( String type ) {
+		// multi definitions allow several sets, so a new one replaces nothing
+		Definition<?> definition = singleDefinitions.get(type);
+		ConfigGroup existing = definition == null ? null : definition.getter.get();
+		return existing == null ? Collections.emptyList() : List.of(existing);
 	}
 
 	private Definition<?> definition(String type) {

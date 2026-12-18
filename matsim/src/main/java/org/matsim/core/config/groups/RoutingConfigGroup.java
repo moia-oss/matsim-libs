@@ -154,6 +154,12 @@ public final class RoutingConfigGroup extends ConfigGroup {
 		}
 	}
 	public static class TeleportedModeParams extends ReflectiveConfigGroup implements MatsimParameters {
+
+		@Override
+		public Collection<String> getIdentifyingParameterNames() {
+			return List.of(MODE);
+		}
+
 		public static final String SET_TYPE = "teleportedModeParameters";
 		public static final String MODE = "mode";
 		public static final String TELEPORTED_MODE_FREESPEED_FACTOR = "teleportedModeFreespeedFactor";

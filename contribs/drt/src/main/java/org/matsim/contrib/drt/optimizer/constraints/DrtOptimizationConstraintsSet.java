@@ -5,6 +5,9 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import org.matsim.core.config.ReflectiveConfigGroup;
 
+import java.util.Collection;
+import java.util.List;
+
 public abstract class DrtOptimizationConstraintsSet extends ReflectiveConfigGroup {
 
     public static final String SET_NAME = "drtOptimizationConstraintsSet";
@@ -81,6 +84,11 @@ public abstract class DrtOptimizationConstraintsSet extends ReflectiveConfigGrou
 
     public DrtOptimizationConstraintsSet() {
         super(SET_NAME);
+    }
+
+    @Override
+    public Collection<String> getIdentifyingParameterNames() {
+        return List.of("constraintSetName");
     }
 
     public @NotBlank String getConstraintSetName() {

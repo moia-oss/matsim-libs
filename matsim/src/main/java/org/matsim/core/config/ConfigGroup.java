@@ -177,6 +177,24 @@ public class ConfigGroup implements MatsimExtensionPoint {
 	}
 
 	/**
+	 * Names of the parameters that tell this parameter set apart from the other sets of the same type in its parent,
+	 * e.g. {@code mode} for mode parameters. {@link ConfigChangeset} uses them to find the set a changeset refers to.
+	 * Empty (the default) if a parent holds at most one set of this type.
+	 */
+	public Collection<String> getIdentifyingParameterNames() {
+		return Collections.emptyList();
+	}
+
+	/**
+	 * The parameter sets that a new set of the given type replaces, for groups that hold only one of several
+	 * alternative types (e.g. one of several algorithms). {@link ConfigChangeset} removes them before it adds the new
+	 * set. Empty by default.
+	 */
+	protected Collection<? extends ConfigGroup> getParameterSetsReplacedBy( final String type ) {
+		return Collections.emptyList();
+	}
+
+	/**
 	 * Method called on parameter sets added by the add methods.
 	 * Can be extended if there are consistency checks to makes,
 	 * for instance if parameter sets of a given type should be

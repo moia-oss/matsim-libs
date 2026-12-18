@@ -31,6 +31,7 @@ import org.matsim.core.replanning.strategies.DefaultPlanStrategiesModule.Default
 import org.matsim.core.replanning.strategies.DefaultPlanStrategiesModule.DefaultStrategy;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -63,6 +64,12 @@ public final class ReplanningConfigGroup extends ConfigGroup {
 	// this "necessary". td, apr'15
 
 	public static class StrategySettings extends ReflectiveConfigGroup implements MatsimParameters {
+
+		@Override
+		public Collection<String> getIdentifyingParameterNames() {
+			return List.of("strategyName", "subpopulation");
+		}
+
 		public static final String SET_NAME = "strategysettings";
 		private Id<StrategySettings> id;
 		private double probability = -1.0;
