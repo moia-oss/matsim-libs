@@ -215,13 +215,13 @@ final class SegmentFilter {
 	}
 
 	private static FixedStopWaypoint lastMandatoryStop(VehicleEntry entry, int from, int to) {
-		FixedStopWaypoint last = null;
-		for (int i = from; i < to; i++) {
+		// backwards from the insertion point: the nearest one ends the search (schedules of a whole day hold ~1,000 stops)
+		for (int i = to - 1; i >= from; i--) {
 			if (entry.stops.get(i) instanceof FixedStopWaypoint fixed) {
-				last = fixed;
+				return fixed;
 			}
 		}
-		return last;
+		return null;
 	}
 
 	private static FixedStopWaypoint firstMandatoryStop(VehicleEntry entry, int from, int to) {
