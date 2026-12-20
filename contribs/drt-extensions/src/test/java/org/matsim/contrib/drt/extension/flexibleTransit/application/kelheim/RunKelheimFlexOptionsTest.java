@@ -46,6 +46,8 @@ class RunKelheimFlexOptionsTest {
 		// as the former install argument: one passenger seat, no wheelchair place
 		assertThat(params.getRequiredCapacity(new PassengersAndWavLoadType()))
 				.isEqualTo(new PassengersAndWavLoadType().getLoad(1, 0));
+		// flexible transit needs stop compression (FlexibleTransit#install)
+		assertThat(drt.isStopCompression()).isTrue();
 	}
 
 	@Test

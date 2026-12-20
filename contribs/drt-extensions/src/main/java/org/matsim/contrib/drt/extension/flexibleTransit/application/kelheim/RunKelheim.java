@@ -379,6 +379,7 @@ public class RunKelheim {
 			return;
 		}
 		FlexibleTransitParams params = addKelheimFlexParams(drtCfg);
+		drtCfg.setStopCompression(true); // flexible transit needs it (FlexibleTransit#install)
 		cmd.getOption("stop-flexibility").map(StopFlexibility::valueOf).ifPresent(params::setStopFlexibility);
 		cmd.getOption("enforce-max-wait").map(Boolean::parseBoolean).ifPresent(params::setEnforceMaxWait);
 		cmd.getOption("limit-travel-time").map(Boolean::parseBoolean).ifPresent(params::setLimitTravelTime);

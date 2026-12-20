@@ -231,6 +231,7 @@ class FlexibleTransitMielecTest {
 		drtCfg.setTransitStopFile(scheduleFile);
 		drtCfg.addParameterSet(new FlexibleTransitParams()
 				.setStopFlexibility(StopFlexibility.segments).setRequiredCapacity("1"));
+		drtCfg.setStopCompression(true); // required by flexible transit
 		addPerson(scenario, "fromOnDemandStop", "279", "193", LINE_DEPARTURE + 120);
 		addPerson(scenario, "fromMandatoryStop", "211", "193", mandatoryStopDeparture);
 		if (booking == Booking.MIXED) {

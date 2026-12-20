@@ -19,6 +19,8 @@
 
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
+import com.google.inject.Singleton;
+
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.LineServiceInsertionTimeCalculator;
@@ -140,10 +142,14 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 				getter -> new LineServiceCostCalculationStrategy(getter.getModal(PassengerStopDurationProvider.class), flexParams.isEnforceMaxWait(),
 						flexParams.isLimitTravelTime())));
 
-		// as in drt, but mandatory stops take their earliest departure from the new begin time when shifted
+		// as in drt, but mandatory stops take their earliest departure from the new begin time when shifted; the vehicle
+		// entries use the same rule to tell how much of a waiting stop is slack
+		bindModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class).toProvider(modalProvider(
+				getter -> new FlexibleTransitStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)))).in(Singleton.class);
+
 		bindModal(ScheduleTimingUpdater.class).toProvider(modalProvider(
 				getter -> new DrtScheduleTimingUpdater(new ScheduleTimingUpdaterImpl(getter.get(MobsimTimer.class),
-						new FlexibleTransitStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)),
+						getter.getModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class),
 						getter.getModal(DriveTaskUpdater.class)), getter.getModal(PassengerStopDurationProvider.class))))
 				.asEagerSingleton();
 	}
