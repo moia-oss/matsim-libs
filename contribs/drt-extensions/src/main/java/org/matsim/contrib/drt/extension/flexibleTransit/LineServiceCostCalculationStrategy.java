@@ -33,7 +33,8 @@ import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
 /**
  * Insertion cost of a request for a flexible transit mode: waiting and arrival of the new request, counted from its departure at
  * the door (so that walks to and from its stops count for all its stop variants alike), plus the added delay of the
- * already accepted pickups behind the insertion point. Rejects insertions where boarding at a mandatory stop would end after
+ * passengers planned behind the insertion point: later boarding of waiting pickups and later arrival of alighting passengers,
+ * also of those on board. Rejects insertions where boarding at a mandatory stop would end after
  * its latest departure (the vehicle waits for the passenger), where the pickup is later than the latest start time (only with
  * {@code enforceMaxWait}) or where the arrival or the ride duration exceeds the request's limits (only with
  * {@link FlexibleTransitParams#isLimitTravelTime()}).
@@ -94,17 +95,28 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 
 		VehicleEntry vehicleEntry = insertion.vehicleEntry;
 
-		// relative cost change of existing requests
+		// added delay of the passengers planned behind the pickup insertion point: the vehicle reaches each later stop late by
+		// the time loss of the insertion less the stays before that stop (drt's rule, see
+		// InsertionDetourTimeCalculator#calculateRemainingPickupTimeLossAtDropoff). Waiting pickups count by how much later than
+		// their earliest start they board, alighting passengers (also those already on board) by their later arrival
+		double delay = detourTimeInfo.pickupDetourInfo.pickupTimeLoss;
 		for (int s = pickupIdx; s < vehicleEntry.stops.size(); s++) {
+			if (s == dropoffIdx) {
+				delay += detourTimeInfo.dropoffDetourInfo.dropoffTimeLoss;
+			}
+			delay = Math.max(delay - vehicleEntry.getPrecedingStayTime(s), 0);
+			if (delay == 0 && s >= dropoffIdx) {
+				break; // stay times are not negative: no later stop is delayed (before the dropoff, its detour may still add)
+			}
 			StopWaypoint stop = vehicleEntry.stops.get(s);
 			for (AcceptedDrtRequest pus : stop.getTask().getPickupRequests().values()) {
 				double stopDuration = stopDurationProvider.calcPickupDuration(vehicleEntry.vehicle, pus.getRequest());
 				double currentLateness = (stop.getArrivalTime() + stopDuration) - pus.getEarliestStartTime();
 				double currentTardiness = Math.max(0, currentLateness);
-				double timeLoss = s < dropoffIdx ? detourTimeInfo.pickupDetourInfo.pickupTimeLoss : detourTimeInfo.getTotalTimeLoss();
-				double afterInsertionTardiness = Math.max(0, currentLateness + timeLoss);
+				double afterInsertionTardiness = Math.max(0, currentLateness + delay);
 				cost += (afterInsertionTardiness - currentTardiness);
 			}
+			cost += delay * stop.getTask().getDropoffRequests().size();
 		}
 
 		return cost;

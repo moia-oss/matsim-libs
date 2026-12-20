@@ -26,7 +26,9 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
+import org.matsim.contrib.drt.optimizer.StopWaypoint;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.drt.optimizer.Waypoint;
 import org.matsim.contrib.drt.optimizer.constraints.DrtRouteConstraints;
@@ -36,16 +38,19 @@ import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator.
 import org.matsim.contrib.drt.optimizer.insertion.InsertionGenerator.Insertion;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionGenerator.InsertionPoint;
 import org.matsim.contrib.drt.optimizer.insertion.RequestVariant;
+import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
 import org.matsim.contrib.drt.passenger.DrtRequest;
+import org.matsim.contrib.drt.schedule.DefaultDrtStopTask;
 import org.matsim.contrib.drt.schedule.DrtStayTask;
 import org.matsim.contrib.drt.stops.StaticPassengerStopDurationProvider;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
+import org.matsim.contrib.dvrp.optimizer.Request;
 
 import com.google.common.collect.ImmutableList;
 
 /**
  * {@link LineServiceCostCalculationStrategy}: the new request's wait and arrival count from its departure at the door, the same
- * for all its stop variants.
+ * for all its stop variants; the passengers planned behind the insertion count by their added delay, less the stays before.
  */
 class LineServiceCostCalculationStrategyTest {
 
@@ -78,6 +83,99 @@ class LineServiceCostCalculationStrategyTest {
 		DetourTimeInfo detour = new DetourTimeInfo(new PickupDetourInfo(1500, 1500, 0), new DropoffDetourInfo(1800, 1800, 0));
 
 		assertThat(cost(variant(0, 0), detour)).isEqualTo((1500 - DOOR) + (1800 - DOOR));
+	}
+
+	/**
+	 * Counter-check: a passenger on board alights at the next stop. Inserting pickup and dropoff before it (pickup loss 100 s,
+	 * dropoff loss 50 s) makes them arrive 150 s later. Before, only waiting pickups counted, so this delay was free.
+	 */
+	@Test
+	void theLaterArrivalOfAPassengerOnBoardCounts() {
+		DetourTimeInfo detour = detour(100, 50);
+		double without = cost(List.of(stop(2000, false, false)), List.of(0.0), 0, 0, detour);
+		double with = cost(List.of(stop(2000, false, true)), List.of(0.0), 0, 0, detour);
+
+		assertThat(with - without).isEqualTo(150);
+	}
+
+	/** A stay of 120 s before that stop absorbs part of the delay: the passenger arrives 30 s later. */
+	@Test
+	void aStayBeforeTheStopAbsorbsTheDelay() {
+		DetourTimeInfo detour = detour(100, 50);
+		double without = cost(List.of(stop(2000, false, false)), List.of(120.0), 0, 0, detour);
+		double with = cost(List.of(stop(2000, false, true)), List.of(120.0), 0, 0, detour);
+
+		assertThat(with - without).isEqualTo(30);
+	}
+
+	/**
+	 * Counter-check: a waiting pickup behind a stay. Before, it counted the full time loss (100 s), as if the stay did not
+	 * absorb any of it; now 100 - 70 = 30 s.
+	 */
+	@Test
+	void aWaitingPickupBehindAStayCountsOnlyTheRemainingDelay() {
+		DetourTimeInfo detour = detour(100, 0);
+		double without = cost(List.of(stop(2000, false, false)), List.of(70.0), 0, 0, detour);
+		double with = cost(List.of(stop(2000, true, false)), List.of(70.0), 0, 0, detour);
+
+		assertThat(with - without).isEqualTo(30);
+	}
+
+	/**
+	 * The stay before the first stop absorbs the whole pickup loss, but the dropoff of the new request is inserted after it:
+	 * its detour (50 s) still delays the passenger alighting at the second stop.
+	 */
+	@Test
+	void aDropoffDetourAfterAnAbsorbedPickupLossStillCounts() {
+		DetourTimeInfo detour = detour(100, 50);
+		double without = cost(List.of(stop(2000, false, false), stop(2500, false, false)), List.of(100.0, 0.0), 0, 1, detour);
+		double with = cost(List.of(stop(2000, false, false), stop(2500, false, true)), List.of(100.0, 0.0), 0, 1, detour);
+
+		assertThat(with - without).isEqualTo(50);
+	}
+
+	private static DetourTimeInfo detour(double pickupTimeLoss, double dropoffTimeLoss) {
+		return new DetourTimeInfo(new PickupDetourInfo(1500, 1500, pickupTimeLoss),
+				new DropoffDetourInfo(1800, 1800, dropoffTimeLoss));
+	}
+
+	/**
+	 * A planned stop arriving at {@code arrival}, optionally with a pickup waiting since its arrival plus the stop duration (on
+	 * time) and a passenger alighting.
+	 */
+	private static StopWaypoint stop(double arrival, boolean withPickup, boolean withDropoff) {
+		DefaultDrtStopTask task = new DefaultDrtStopTask(arrival, arrival + 60, link);
+		if (withPickup) {
+			task.addPickupRequest(accepted("waiting", arrival + 60));
+		}
+		if (withDropoff) {
+			task.addDropoffRequest(accepted("onBoard", 0));
+		}
+		StopWaypoint stop = mock(StopWaypoint.class);
+		when(stop.getTask()).thenReturn(task);
+		when(stop.getArrivalTime()).thenReturn(arrival);
+		when(stop.getLink()).thenReturn(link);
+		return stop;
+	}
+
+	private static AcceptedDrtRequest accepted(String id, double earliestStart) {
+		AcceptedDrtRequest accepted = mock(AcceptedDrtRequest.class);
+		when(accepted.getId()).thenReturn(Id.create(id, Request.class));
+		when(accepted.getEarliestStartTime()).thenReturn(earliestStart);
+		return accepted;
+	}
+
+	private static double cost(List<StopWaypoint> stops, List<Double> stays, int pickupIdx, int dropoffIdx, DetourTimeInfo detour) {
+		RequestVariant variant = variant(0, 0);
+		Waypoint.Start start = new Waypoint.Start(new DrtStayTask(0, 1000, link), link, 0, null);
+		VehicleEntry entry = new VehicleEntry(mock(DvrpVehicle.class), start, ImmutableList.copyOf(stops),
+				new double[stops.size() + 1], stays, 0);
+		Waypoint before = pickupIdx == 0 ? start : stops.get(pickupIdx - 1);
+		InsertionPoint pickup = new InsertionPoint(pickupIdx, before, mock(Waypoint.class), mock(Waypoint.class));
+		InsertionPoint dropoff = new InsertionPoint(dropoffIdx, mock(Waypoint.class), mock(Waypoint.class), mock(Waypoint.class));
+		Insertion insertion = new Insertion(variant, entry, pickup, dropoff, null);
+		return new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), false, false)
+				.calcCost(variant.request(), insertion, detour);
 	}
 
 	/** The variant of a request that leaves the door at {@link #DOOR}: its earliest start is the door plus the access walk. */
