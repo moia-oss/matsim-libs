@@ -134,6 +134,29 @@ class LineServiceCostCalculationStrategyTest {
 		assertThat(with - without).isEqualTo(50);
 	}
 
+	/**
+	 * Stop 0 waits 60 s (e.g. for its timetable departure) and is compressible by that: a 90 s later arrival there leaves only
+	 * 30 s of delay for the passenger alighting at stop 1. Before, the whole 90 s counted.
+	 */
+	@Test
+	void aWaitingStopAbsorbsTheDelayForThePassengersBehindIt() {
+		DetourTimeInfo detour = detour(90, 0);
+		double without = cost(List.of(stop(2000, false, false), stop(2500, false, false)), List.of(0.0, 0.0), List.of(60.0, 0.0), 0, 0, detour);
+		double with = cost(List.of(stop(2000, false, false), stop(2500, false, true)), List.of(0.0, 0.0), List.of(60.0, 0.0), 0, 0, detour);
+
+		assertThat(with - without).isEqualTo(30);
+	}
+
+	/** The compression of a stop shortens its wait, not its arrival: a passenger alighting there arrives the full 90 s later. */
+	@Test
+	void aWaitingStopDoesNotAbsorbTheDelayOfItsOwnArrival() {
+		DetourTimeInfo detour = detour(90, 0);
+		double without = cost(List.of(stop(2000, false, false)), List.of(0.0), List.of(60.0), 0, 0, detour);
+		double with = cost(List.of(stop(2000, false, true)), List.of(0.0), List.of(60.0), 0, 0, detour);
+
+		assertThat(with - without).isEqualTo(90);
+	}
+
 	private static DetourTimeInfo detour(double pickupTimeLoss, double dropoffTimeLoss) {
 		return new DetourTimeInfo(new PickupDetourInfo(1500, 1500, pickupTimeLoss),
 				new DropoffDetourInfo(1800, 1800, dropoffTimeLoss));
@@ -166,10 +189,16 @@ class LineServiceCostCalculationStrategyTest {
 	}
 
 	private static double cost(List<StopWaypoint> stops, List<Double> stays, int pickupIdx, int dropoffIdx, DetourTimeInfo detour) {
+		return cost(stops, stays, null, pickupIdx, dropoffIdx, detour);
+	}
+
+	/** @param compressible per stop, by how much it can end earlier relative to its begin; null: no stop is compressible */
+	private static double cost(List<StopWaypoint> stops, List<Double> stays, List<Double> compressible, int pickupIdx,
+			int dropoffIdx, DetourTimeInfo detour) {
 		RequestVariant variant = variant(0, 0);
 		Waypoint.Start start = new Waypoint.Start(new DrtStayTask(0, 1000, link), link, 0, null);
 		VehicleEntry entry = new VehicleEntry(mock(DvrpVehicle.class), start, ImmutableList.copyOf(stops),
-				new double[stops.size() + 1], stays, 0);
+				new double[stops.size() + 1], stays, compressible, 0);
 		Waypoint before = pickupIdx == 0 ? start : stops.get(pickupIdx - 1);
 		InsertionPoint pickup = new InsertionPoint(pickupIdx, before, mock(Waypoint.class), mock(Waypoint.class));
 		InsertionPoint dropoff = new InsertionPoint(dropoffIdx, mock(Waypoint.class), mock(Waypoint.class), mock(Waypoint.class));

@@ -34,7 +34,7 @@ import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
  * Insertion cost of a request for a flexible transit mode: waiting and arrival of the new request, counted from its departure at
  * the door (so that walks to and from its stops count for all its stop variants alike), plus the added delay of the
  * passengers planned behind the insertion point: later boarding of waiting pickups and later arrival of alighting passengers,
- * also of those on board. Rejects insertions where boarding at a mandatory stop would end after
+ * also of those on board, less what the stays and the compressible waits of the stops before absorb. Rejects insertions where boarding at a mandatory stop would end after
  * its latest departure (the vehicle waits for the passenger), where the pickup is later than the latest start time (only with
  * {@code enforceMaxWait}) or where the arrival or the ride duration exceeds the request's limits (only with
  * {@link FlexibleTransitParams#isLimitTravelTime()}).
@@ -96,9 +96,10 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 		VehicleEntry vehicleEntry = insertion.vehicleEntry;
 
 		// added delay of the passengers planned behind the pickup insertion point: the vehicle reaches each later stop late by
-		// the time loss of the insertion less the stays before that stop (drt's rule, see
-		// InsertionDetourTimeCalculator#calculateRemainingPickupTimeLossAtDropoff). Waiting pickups count by how much later than
-		// their earliest start they board, alighting passengers (also those already on board) by their later arrival
+		// the time loss of the insertion less the stays before that stop and the compressible waits of the stops before it
+		// (drt's rule, see InsertionDetourTimeCalculator#calculateRemainingPickupTimeLossAtDropoff; a stop's own compression
+		// shortens its wait, not its arrival). Waiting pickups count by how much later than their earliest start they board,
+		// alighting passengers (also those already on board) by their later arrival
 		double delay = detourTimeInfo.pickupDetourInfo.pickupTimeLoss;
 		for (int s = pickupIdx; s < vehicleEntry.stops.size(); s++) {
 			if (s == dropoffIdx) {
@@ -106,7 +107,7 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 			}
 			delay = Math.max(delay - vehicleEntry.getPrecedingStayTime(s), 0);
 			if (delay == 0 && s >= dropoffIdx) {
-				break; // stay times are not negative: no later stop is delayed (before the dropoff, its detour may still add)
+				break; // stays and compressible waits are not negative: no later stop is delayed (before the dropoff, its detour may still add)
 			}
 			StopWaypoint stop = vehicleEntry.stops.get(s);
 			for (AcceptedDrtRequest pus : stop.getTask().getPickupRequests().values()) {
@@ -117,6 +118,8 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 				cost += (afterInsertionTardiness - currentTardiness);
 			}
 			cost += delay * stop.getTask().getDropoffRequests().size();
+			// a stop that waits (e.g. for its timetable departure) departs on time if it begins up to that much later
+			delay = Math.max(delay - vehicleEntry.getCompressibleStopDuration(s), 0);
 		}
 
 		return cost;
