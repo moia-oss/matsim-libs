@@ -20,6 +20,7 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -313,19 +314,120 @@ class LineServiceManagerCharacterizationTest {
 		assertThat(manager.getActiveLineServiceVehicles()).doesNotContainKey(vehicle.getId());
 	}
 
+	/**
+	 * Rolling planning: with a horizon, the chain is planned service by service, the next one by its first stop (the marker).
+	 * Stepping through the day gives the same schedule as planning the chain at once.
+	 */
+	@Test
+	void rollingPlanning_endsWithTheScheduleOfTheWholeChain() {
+		List<Dep> chain = List.of(new Dep("d1", 7200, "d2"), new Dep("d2", 8400, "d3"), new Dep("d3", 9600, "d4"),
+				new Dep("d4", 10800, null));
+		DvrpVehicle whole = idleVehicle(link("0_1"));
+		LineServiceManager wholeManager = manager(schedule(chain), whole, entry -> entry.stops.size());
+		DvrpVehicle rolling = idleVehicle(link("0_1"));
+		LineServiceManager rollingManager = manager(schedule(chain), rolling, entry -> entry.stops.size(), LEAD);
+
+		wholeManager.doSimStep(7200 - LEAD);
+		rollingManager.doSimStep(7200 - LEAD);
+
+		// d1 in full, d2 by its first stop only
+		assertThat(fixedStops(rolling)).extracting(t -> t.getStop().getStopFacility().getId().toString(),
+				t -> t.getLineService().getDeparture().getId().toString())
+				.containsExactly(tuple("s1", "d1"), tuple("s2", "d1"), tuple("s1", "d2"));
+		assertThat(lastTask(rolling)).isInstanceOf(StayTask.class);
+		assertThat(rollingManager.hasPendingServices(rolling.getId())).isTrue();
+		// the queue holds all services of the chain, as without the horizon
+		assertThat(rollingManager.getActiveLineServiceVehicles().get(rolling.getId()))
+				.extracting(t -> t.getDeparture().getId().toString()).containsExactly("d1", "d2", "d3", "d4");
+
+		for (double now = 7200 - LEAD + 1; now <= 10800; now++) {
+			wholeManager.doSimStep(now);
+			rollingManager.doSimStep(now);
+		}
+
+		assertThat(rollingManager.hasPendingServices(rolling.getId())).isFalse();
+		assertThat(describe(rolling)).isEqualTo(describe(whole));
+		fixedStops(rolling).forEach(t -> rollingManager.arrival(rolling, t));
+		assertThat(rollingManager.getActiveLineServiceVehicles()).doesNotContainKey(rolling.getId());
+	}
+
+	/** A service comes into the plan when its departure is within the horizon, not earlier. */
+	@Test
+	void rollingPlanning_aServiceIsPlannedWhenItComesWithinTheHorizon() {
+		List<Dep> chain = List.of(new Dep("d1", 7200, "d2"), new Dep("d2", 8400, "d3"), new Dep("d3", 9600, null));
+		DvrpVehicle vehicle = idleVehicle(link("0_1"));
+		LineServiceManager manager = manager(schedule(chain), vehicle, entry -> entry.stops.size(), LEAD);
+
+		manager.doSimStep(7200 - LEAD);
+		manager.doSimStep(8400 - LEAD - 1);
+		assertThat(fixedStops(vehicle)).hasSize(3);
+		manager.doSimStep(8400 - LEAD);
+		assertThat(fixedStops(vehicle)).extracting(t -> t.getLineService().getDeparture().getId().toString())
+				.containsExactly("d1", "d1", "d2", "d2", "d3");
+	}
+
+	/** Behind its marker a vehicle is busy with its pending services: a further chain is not appended there. */
+	@Test
+	void rollingPlanning_noChainBehindTheMarker() {
+		DvrpVehicle vehicle = idleVehicle(link("0_1"));
+		TransitSchedule schedule = schedule(List.of(new Dep("d1", 7200, "d2"), new Dep("d2", 9000, null),
+				new Dep("x", 7300, null)));
+		EventsManager events = mock(EventsManager.class);
+		FlexibleTransitVehicleSelectionStrategy appendIfPresent = (now, entries, c) -> Optional.ofNullable(
+						entries.get(vehicle.getId()))
+				.map(entry -> new FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion(entry, 0, entry.stops.size()));
+		LineServiceManager manager = new LineServiceManager(schedule, appendIfPresent, network, travelTime, router, pool,
+				this::entryOf, fleetOf(vehicle), events, taskFactory, LEAD, 0, LEAD, "drt");
+
+		manager.doSimStep(7200 - LEAD);
+		manager.doSimStep(7300 - LEAD);
+
+		assertThat(fixedStops(vehicle)).extracting(t -> t.getLineService().getDeparture().getId().toString())
+				.containsExactly("d1", "d1", "d2");
+		ArgumentCaptor<Event> captor = ArgumentCaptor.forClass(Event.class);
+		verify(events, times(2)).processEvent(captor.capture());
+		assertThat(captor.getAllValues().getLast()).isInstanceOfSatisfying(LineServiceCancelledEvent.class,
+				e -> assertThat(e.getDepartureTime()).isEqualTo(7300));
+	}
+
+	/** Horizon 0 plans the whole chain; a horizon below the lead time is refused (a due chain would lie outside it). */
+	@Test
+	void rollingPlanning_horizonZeroOrAtLeastTheLeadTime() {
+		DvrpVehicle vehicle = idleVehicle(link("0_1"));
+		LineServiceManager manager = manager(schedule(List.of(new Dep("d1", 7200, "d2"), new Dep("d2", 9600, null))),
+				vehicle, entry -> 0, 0);
+		manager.doSimStep(7200 - LEAD);
+		assertThat(fixedStops(vehicle)).hasSize(4);
+		assertThat(manager.hasPendingServices(vehicle.getId())).isFalse();
+
+		assertThatThrownBy(() -> manager(schedule(List.of()), vehicle, entry -> 0, LEAD - 1))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("horizon");
+	}
+
 	// ---------------------------------------------------------------------------------------------------------------
+
+	/** The tasks of the vehicle, each as class, begin, end and link. */
+	private static List<String> describe(DvrpVehicle vehicle) {
+		return vehicle.getSchedule().getTasks().stream().map(t -> t.getClass().getSimpleName() + " " + t.getBeginTime() + "-"
+				+ t.getEndTime() + " " + org.matsim.contrib.dvrp.schedule.Tasks.getEndLink(t).getId()).toList();
+	}
 
 	private record Dep(String id, double time, String chainedTo) {
 	}
 
 	private LineServiceManager manager(TransitSchedule schedule, DvrpVehicle vehicle, ToIntFunction<VehicleEntry> index) {
+		return manager(schedule, vehicle, index, 0);
+	}
+
+	private LineServiceManager manager(TransitSchedule schedule, DvrpVehicle vehicle, ToIntFunction<VehicleEntry> index,
+			double planningHorizon) {
 		FlexibleTransitVehicleSelectionStrategy select = (now, entries, chain) -> {
 			VehicleEntry entry = entries.get(vehicle.getId());
 			return Optional.of(new FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion(entry, 0,
 					index.applyAsInt(entry)));
 		};
 		return new LineServiceManager(schedule, select, network, travelTime, router, pool, this::entryOf,
-				fleetOf(vehicle), mock(EventsManager.class), taskFactory, LEAD, "drt");
+				fleetOf(vehicle), mock(EventsManager.class), taskFactory, LEAD, 0, planningHorizon, "drt");
 	}
 
 	/** Vehicle entry from the current schedule: start = current task, stops = the stop tasks after it. */

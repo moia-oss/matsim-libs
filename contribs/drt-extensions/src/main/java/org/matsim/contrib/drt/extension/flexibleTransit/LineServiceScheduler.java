@@ -21,6 +21,8 @@ package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import java.util.List;
 
+import jakarta.annotation.Nullable;
+
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion;
@@ -76,6 +78,21 @@ final class LineServiceScheduler {
 	}
 
 	void insert(LineServiceChain chain, LineServiceInsertion insertion, double now) {
+		insert(chain, insertion, now, chain.allServices().size());
+	}
+
+	/**
+	 * Builds the first {@code plannedServices} services of the chain into the schedule. If services remain, the next one is
+	 * added with its first mandatory stop only: that stop (the marker) keeps the vehicle in time for it, and {@link #extend}
+	 * later builds the rest behind it. A chain that is not planned as a whole must be appended after the last stop.
+	 */
+	void insert(LineServiceChain chain, LineServiceInsertion insertion, double now, int plannedServices) {
+		List<LineService> services = chain.allServices();
+		Preconditions.checkArgument(plannedServices >= 1 && plannedServices <= services.size(),
+				"plannedServices must be between 1 and %s, is %s", services.size(), plannedServices);
+		Preconditions.checkArgument(plannedServices == services.size()
+						|| insertion.insertionIndex() == insertion.vehicleEntry().stops.size(),
+				"A chain planned in part must be appended after the last stop of the vehicle");
 		VehicleEntry vehicleEntry = insertion.vehicleEntry();
 		DvrpVehicle vehicle = vehicleEntry.vehicle;
 		Schedule schedule = vehicle.getSchedule();
@@ -113,10 +130,13 @@ final class LineServiceScheduler {
 		}
 
 		DrtStopTask lastStop = null;
-		for (LineService service : chain.allServices()) {
-			lastStop = addLineService(vehicle, schedule, service, link, time);
+		for (LineService service : services.subList(0, plannedServices)) {
+			lastStop = addLineService(vehicle, schedule, service, link, time, service.getMandatoryStops().size());
 			link = lastStop.getLink();
 			time = lastStop.getEndTime();
+		}
+		if (plannedServices < services.size()) {
+			lastStop = addLineService(vehicle, schedule, services.get(plannedServices), link, time, 1);
 		}
 
 		for (DrtStopTask oldStop : remainingStops) {
@@ -132,9 +152,57 @@ final class LineServiceScheduler {
 				Math.max(lastStop.getEndTime(), vehicle.getServiceEndTime()), lastStop.getLink()));
 	}
 
-	/** Adds the drive to the first stop, a wait for the departure if early and the fixed stops; returns the last fixed stop. */
+	/**
+	 * Builds services of a chain planned in part behind its marker. The marker is the first mandatory stop of
+	 * {@code services.getFirst()}, already in the schedule and not yet left; only the closing stay may follow it. The rest of
+	 * that service and the further {@code services} are added in full, then the first stop of {@code nextMarker} (if any) as
+	 * the new marker, then the closing stay.
+	 */
+	void extend(DvrpVehicle vehicle, List<LineService> services, @Nullable LineService nextMarker) {
+		Preconditions.checkArgument(!services.isEmpty(), "Nothing to extend for vehicle %s", vehicle.getId());
+		Schedule schedule = vehicle.getSchedule();
+		LineService markerService = services.getFirst();
+		FixedStopTask marker = findMarker(schedule, markerService);
+		Verify.verify(marker.getStatus() != Task.TaskStatus.PERFORMED,
+				"Vehicle %s has already left the marker of departure %s", vehicle.getId(), markerService.getDeparture().getId());
+		while (schedule.getTaskCount() > marker.getTaskIdx() + 1) {
+			Verify.verify(Schedules.getLastTask(schedule) instanceof DrtStayTask,
+					"Only the closing stay may follow the marker of vehicle %s, found %s", vehicle.getId(),
+					Schedules.getLastTask(schedule));
+			schedule.removeLastTask();
+		}
+
+		DrtStopTask lastStop = addFollowingStops(vehicle, schedule, markerService, marker, 1,
+				markerService.getMandatoryStops().size());
+		for (LineService service : services.subList(1, services.size())) {
+			lastStop = addLineService(vehicle, schedule, service, lastStop.getLink(), lastStop.getEndTime(),
+					service.getMandatoryStops().size());
+		}
+		if (nextMarker != null) {
+			lastStop = addLineService(vehicle, schedule, nextMarker, lastStop.getLink(), lastStop.getEndTime(), 1);
+		}
+		schedule.addTask(taskFactory.createStayTask(vehicle, lastStop.getEndTime(),
+				Math.max(lastStop.getEndTime(), vehicle.getServiceEndTime()), lastStop.getLink()));
+	}
+
+	/** The first mandatory stop of the service in the schedule (searched from the end, where the marker is). */
+	private static FixedStopTask findMarker(Schedule schedule, LineService service) {
+		TransitRouteStop first = service.getMandatoryStops().getFirst();
+		List<? extends Task> tasks = schedule.getTasks();
+		for (int i = tasks.size() - 1; i >= 0; i--) {
+			if (tasks.get(i) instanceof FixedStopTask fixed && fixed.getLineService() == service && fixed.getStop() == first) {
+				return fixed;
+			}
+		}
+		throw new IllegalStateException("No marker of departure " + service.getDeparture().getId() + " in the schedule");
+	}
+
+	/**
+	 * Adds the drive to the first stop, a wait for the departure if early and the first {@code stopCount} fixed stops; returns
+	 * the last fixed stop added.
+	 */
 	private DrtStopTask addLineService(DvrpVehicle vehicle, Schedule schedule, LineService lineService, Link fromLink,
-			double fromTime) {
+			double fromTime, int stopCount) {
 		List<TransitRouteStop> stops = lineService.getMandatoryStops();
 		Preconditions.checkArgument(!stops.isEmpty(), "Route %s has no mandatory stop", lineService.getRoute().getId());
 
@@ -160,37 +228,50 @@ final class LineServiceScheduler {
 				"Vehicle %s reaches the first stop of route %s at %s, after its latest departure",
 				vehicle.getId(), lineService.getRoute().getId(), stopBeginTime);
 
-		DrtStopTask previous = null;
-		for (TransitRouteStop stop : stops) {
+		DrtStopTask first = addFixedStop(schedule, lineService, stops.getFirst(), startLink, stopBeginTime);
+		return addFollowingStops(vehicle, schedule, lineService, first, 1, stopCount);
+	}
+
+	/** Adds the drives and fixed stops {@code from} (inclusive) to {@code to} (exclusive) behind {@code previous}. */
+	private DrtStopTask addFollowingStops(DvrpVehicle vehicle, Schedule schedule, LineService lineService, DrtStopTask previous,
+			int from, int to) {
+		List<TransitRouteStop> stops = lineService.getMandatoryStops();
+		double serviceStartTime = lineService.getDeparture().getDepartureTime();
+		for (TransitRouteStop stop : stops.subList(from, to)) {
 			Link link = linkOf(stop);
-			if (previous != null) {
-				VrpPathWithTravelData path = VrpPaths.calcAndCreatePath(previous.getLink(), link, previous.getEndTime(), router,
-						travelTime);
-				DrtDriveTask drive = taskFactory.createDriveTask(vehicle, path, DrtDriveTask.TYPE);
-				schedule.addTask(drive);
-				stopBeginTime = drive.getEndTime();
+			VrpPathWithTravelData path = VrpPaths.calcAndCreatePath(previous.getLink(), link, previous.getEndTime(), router,
+					travelTime);
+			DrtDriveTask drive = taskFactory.createDriveTask(vehicle, path, DrtDriveTask.TYPE);
+			schedule.addTask(drive);
+			double stopBeginTime = drive.getEndTime();
 
-				double latestDeparture = serviceStartTime + ScheduleTimes.latestDepartureOffset(stop);
-				// arriving exactly at the latest departure is feasible
-				Verify.verify(latestDeparture >= stopBeginTime,
-						"It's not possible for vehicle %s to arrive at stop %s (link %s) in time.\n"
-								+ " According to schedule, the latest departure is at %s, but vehicle would only arrive at %s.\n"
-								+ " Previous stop task link is %s; route is %s",
-						vehicle.getId(), stop.getStopFacility().getId(), stop.getStopFacility().getLinkId(), latestDeparture,
-						stopBeginTime, previous.getLink().getId(), lineService.getRoute().getId());
-			}
+			double latestDeparture = serviceStartTime + ScheduleTimes.latestDepartureOffset(stop);
+			// arriving exactly at the latest departure is feasible
+			Verify.verify(latestDeparture >= stopBeginTime,
+					"It's not possible for vehicle %s to arrive at stop %s (link %s) in time.\n"
+							+ " According to schedule, the latest departure is at %s, but vehicle would only arrive at %s.\n"
+							+ " Previous stop task link is %s; route is %s",
+					vehicle.getId(), stop.getStopFacility().getId(), stop.getStopFacility().getLinkId(), latestDeparture,
+					stopBeginTime, previous.getLink().getId(), lineService.getRoute().getId());
 
-			double minimumStopDurationEndTime = stopBeginTime + stop.getMinimumStopDuration();
-			OptionalTime earliestDepartureOffset = ScheduleTimes.earliestDepartureOffset(lineService.getRoute(), stop);
-			double stopEndTime = earliestDepartureOffset.isDefined() ?
-					Math.max(serviceStartTime + earliestDepartureOffset.seconds(), minimumStopDurationEndTime) :
-					minimumStopDurationEndTime;
-
-			DrtStopTask stopTask = new FixedStopTask(stopBeginTime, stopEndTime, link, stop, lineService);
-			schedule.addTask(stopTask);
-			previous = stopTask;
+			previous = addFixedStop(schedule, lineService, stop, link, stopBeginTime);
 		}
 		return previous;
+	}
+
+	/** Adds the fixed stop beginning at {@code stopBeginTime}; it ends after its minimum duration, not before its departure. */
+	private static DrtStopTask addFixedStop(Schedule schedule, LineService lineService, TransitRouteStop stop, Link link,
+			double stopBeginTime) {
+		double serviceStartTime = lineService.getDeparture().getDepartureTime();
+		double minimumStopDurationEndTime = stopBeginTime + stop.getMinimumStopDuration();
+		OptionalTime earliestDepartureOffset = ScheduleTimes.earliestDepartureOffset(lineService.getRoute(), stop);
+		double stopEndTime = earliestDepartureOffset.isDefined() ?
+				Math.max(serviceStartTime + earliestDepartureOffset.seconds(), minimumStopDurationEndTime) :
+				minimumStopDurationEndTime;
+
+		DrtStopTask stopTask = new FixedStopTask(stopBeginTime, stopEndTime, link, stop, lineService);
+		schedule.addTask(stopTask);
+		return stopTask;
 	}
 
 	/** A new stop task with the requests of the old one; a fixed stop stays a fixed stop. */

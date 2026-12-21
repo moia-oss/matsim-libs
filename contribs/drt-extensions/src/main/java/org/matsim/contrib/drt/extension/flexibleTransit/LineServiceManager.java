@@ -19,6 +19,8 @@
 
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
@@ -35,6 +37,7 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.IdMap;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy;
+import org.matsim.contrib.drt.extension.flexibleTransit.vehicleSelection.FlexibleTransitVehicleSelectionStrategy.LineServiceInsertion;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.drt.schedule.DrtTaskFactory;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
@@ -44,6 +47,7 @@ import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.pt.transitSchedule.api.TransitSchedule;
 
+import com.google.common.base.Preconditions;
 import com.google.common.base.Verify;
 
 /**
@@ -64,6 +68,9 @@ class LineServiceManager {
 	private final Fleet fleet;
 	private final EventsManager eventsManager;
 	private final Map<Id<DvrpVehicle>, LinkedList<LineService>> activeLineServiceVehicles = new IdMap<>(DvrpVehicle.class);
+	private final double planningHorizonS;
+	// per vehicle, the services of an assigned chain not yet planned in full; the first one has its marker in the schedule
+	private final Map<Id<DvrpVehicle>, ArrayDeque<LineService>> pendingServices = new IdMap<>(DvrpVehicle.class);
 
 	/**
 	 * @param leadTimeS seconds before its departure at which a line service is scheduled on a vehicle
@@ -85,6 +92,23 @@ class LineServiceManager {
 			Network network, TravelTime travelTime, LeastCostPathCalculator router, ForkJoinPool forkJoinPool,
 			VehicleEntry.EntryFactory vehicleEntryFactory, Fleet fleet, EventsManager eventsManager, DrtTaskFactory taskFactory,
 			double leadTimeS, double firstStopBoardingTime, String mode) {
+		this(transitSchedule, insertionStrategy, network, travelTime, router, forkJoinPool, vehicleEntryFactory, fleet,
+				eventsManager, taskFactory, leadTimeS, firstStopBoardingTime, 0, mode);
+	}
+
+	/**
+	 * @param planningHorizonS 0: a chain is planned as a whole when it is assigned. Otherwise only its services departing at most
+	 *                         this far ahead are planned, the next one by its first stop (the marker), and the rest is planned
+	 *                         as it comes within the horizon (see {@link FlexibleTransitParams#getChainPlanningHorizon()})
+	 */
+	public LineServiceManager(TransitSchedule transitSchedule, FlexibleTransitVehicleSelectionStrategy insertionStrategy,
+			Network network, TravelTime travelTime, LeastCostPathCalculator router, ForkJoinPool forkJoinPool,
+			VehicleEntry.EntryFactory vehicleEntryFactory, Fleet fleet, EventsManager eventsManager, DrtTaskFactory taskFactory,
+			double leadTimeS, double firstStopBoardingTime, double planningHorizonS, String mode) {
+		Preconditions.checkArgument(planningHorizonS == 0 || planningHorizonS >= leadTimeS,
+				"The chain planning horizon must be 0 (whole chain) or at least the lead time %s s, is %s s", leadTimeS,
+				planningHorizonS);
+		this.planningHorizonS = planningHorizonS;
 		this.dispatcher = new LineServiceDispatcher(LineServiceChains.of(transitSchedule), leadTimeS, insertionStrategy);
 		this.scheduler = new LineServiceScheduler(network, travelTime, router, taskFactory, firstStopBoardingTime);
 		this.mode = mode;
@@ -95,6 +119,7 @@ class LineServiceManager {
 	}
 
 	public void doSimStep(double now) {
+		planPendingServices(now);
 		List<LineServiceChain> due = dispatcher.due(now);
 		if (due.isEmpty()) {
 			return;
@@ -107,7 +132,7 @@ class LineServiceManager {
 				.collect(Collectors.toMap(e -> e.vehicle.getId(), e -> e))).join();
 
 		for (LineServiceChain chain : due) {
-			switch (dispatcher.decide(now, vehicleEntries, chain)) {
+			switch (decide(now, vehicleEntries, chain)) {
 				case LineServiceDispatcher.Assigned assigned -> {
 					DvrpVehicle vehicle = assigned.insertion().vehicleEntry().vehicle;
 					schedule(chain, assigned, now);
@@ -122,9 +147,76 @@ class LineServiceManager {
 		}
 	}
 
+	/**
+	 * The dispatcher's decision, but a vehicle with pending services takes no chain after its last planned stop (its marker):
+	 * it is busy with those services there. Such a vehicle is left out and the decision repeated.
+	 */
+	private LineServiceDispatcher.Decision decide(double now, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries,
+			LineServiceChain chain) {
+		LineServiceDispatcher.Decision decision = dispatcher.decide(now, vehicleEntries, chain);
+		if (pendingServices.isEmpty()) {
+			return decision;
+		}
+		Map<Id<DvrpVehicle>, VehicleEntry> entries = new IdMap<>(DvrpVehicle.class);
+		entries.putAll(vehicleEntries);
+		while (decision instanceof LineServiceDispatcher.Assigned assigned && afterMarker(assigned.insertion())) {
+			entries.remove(assigned.insertion().vehicleEntry().vehicle.getId());
+			decision = dispatcher.decide(now, entries, chain);
+		}
+		return decision;
+	}
+
+	private boolean afterMarker(LineServiceInsertion insertion) {
+		VehicleEntry entry = insertion.vehicleEntry();
+		return pendingServices.containsKey(entry.vehicle.getId()) && insertion.insertionIndex() == entry.stops.size();
+	}
+
+	/** True if the vehicle has services not yet planned in full: nothing may be inserted after its last planned stop. */
+	public boolean hasPendingServices(Id<DvrpVehicle> vehicleId) {
+		return pendingServices.containsKey(vehicleId);
+	}
+
+	/** Plans the pending services that came within the horizon, behind their markers. */
+	private void planPendingServices(double now) {
+		List<Id<DvrpVehicle>> done = new ArrayList<>();
+		for (Map.Entry<Id<DvrpVehicle>, ArrayDeque<LineService>> pending : pendingServices.entrySet()) {
+			ArrayDeque<LineService> queue = pending.getValue();
+			if (!withinHorizon(queue.peekFirst(), now)) {
+				continue;
+			}
+			List<LineService> services = new ArrayList<>();
+			services.add(queue.pollFirst());
+			while (!queue.isEmpty() && withinHorizon(queue.peekFirst(), now)) {
+				services.add(queue.pollFirst());
+			}
+			scheduler.extend(fleet.getVehicles().get(pending.getKey()), services, queue.peekFirst());
+			if (queue.isEmpty()) {
+				done.add(pending.getKey());
+			}
+		}
+		done.forEach(pendingServices::remove);
+	}
+
+	private boolean withinHorizon(LineService service, double now) {
+		return service.getDeparture().getDepartureTime() <= now + planningHorizonS;
+	}
+
 	private void schedule(LineServiceChain chain, LineServiceDispatcher.Assigned assigned, double now) {
 		DvrpVehicle vehicle = assigned.insertion().vehicleEntry().vehicle;
-		scheduler.insert(chain, assigned.insertion(), now);
+		List<LineService> services = chain.allServices();
+		int planned = services.size();
+		VehicleEntry entry = assigned.insertion().vehicleEntry();
+		// a chain inserted before planned stops is planned as a whole: its later services lie before those stops
+		if (planningHorizonS > 0 && assigned.insertion().insertionIndex() == entry.stops.size()) {
+			planned = 1;
+			while (planned < services.size() && withinHorizon(services.get(planned), now)) {
+				planned++;
+			}
+		}
+		scheduler.insert(chain, assigned.insertion(), now, planned);
+		if (planned < services.size()) {
+			pendingServices.put(vehicle.getId(), new ArrayDeque<>(services.subList(planned, services.size())));
+		}
 		LineService first = chain.service();
 		eventsManager.processEvent(new LineServiceScheduledEvent(now, mode, vehicle.getId(), first.getLine().getId(),
 				first.getRoute().getId(), first.getDeparture().getDepartureTime()));

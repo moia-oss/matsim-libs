@@ -19,6 +19,7 @@
 
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
+import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionCostCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionGenerator;
@@ -29,7 +30,8 @@ import java.util.Queue;
 
 /**
  * Insertion costs of a flexible transit mode: infeasible for vehicles without an active line service (no mixed operation with
- * ordinary drt) and for insertions the {@link SegmentFilter} refuses; otherwise the costs of the delegate.
+ * ordinary drt), for dropoffs behind the last planned stop of a chain planned in part, and for insertions the
+ * {@link SegmentFilter} refuses; otherwise the costs of the delegate.
  */
 class LineServiceInsertionCostCalculator implements InsertionCostCalculator {
 
@@ -56,6 +58,9 @@ class LineServiceInsertionCostCalculator implements InsertionCostCalculator {
 		if (services == null) {
 			// a flexible transit mode serves line requests only, no mixed operation with ordinary drt
 			InsertionDiagnostics.record(drtRequest, InsertionDiagnostics.Reason.VEHICLE_NOT_ACTIVE); // TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
+			return INFEASIBLE_SOLUTION_COST;
+		}
+		if (afterPlannedStops(drtRequest, insertion)) {
 			return INFEASIBLE_SOLUTION_COST;
 		}
 		// TEMP-DIAGNOSTICS: disposable debug code, off by default; remove once the rejections are understood
@@ -97,5 +102,19 @@ class LineServiceInsertionCostCalculator implements InsertionCostCalculator {
 		InsertionDiagnostics.record(drtRequest, cost == INFEASIBLE_SOLUTION_COST
 			? InsertionDiagnostics.Reason.DELEGATE_INFEASIBLE : InsertionDiagnostics.Reason.FEASIBLE);
 		return cost;
+	}
+
+	/**
+	 * A vehicle whose chain is planned in part ends its plan at a marker, the first stop of a service not yet planned. A dropoff
+	 * behind it would lie where the rest of that service is built later, so it is refused; a dropoff at the marker itself is
+	 * fine.
+	 */
+	private boolean afterPlannedStops(DrtRequest drtRequest, InsertionGenerator.Insertion insertion) {
+		VehicleEntry entry = insertion.vehicleEntry;
+		if (insertion.dropoff.index < entry.stops.size()
+				|| !lineServiceManager.hasPendingServices(entry.vehicle.getId())) {
+			return false;
+		}
+		return entry.stops.isEmpty() || entry.stops.getLast().getTask().getLink() != drtRequest.getToLink();
 	}
 }

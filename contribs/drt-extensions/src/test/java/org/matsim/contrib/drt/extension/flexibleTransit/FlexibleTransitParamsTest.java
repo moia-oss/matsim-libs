@@ -51,6 +51,14 @@ class FlexibleTransitParamsTest {
 				.isEqualTo(withWheelchairs.fromArray(1, 0));
 	}
 
+	/** The load type is known only at setup, so a malformed value fails there, naming the parameter. */
+	@Test
+	void requiredCapacity_malformed_failsNamingTheParameter() {
+		FlexibleTransitParams params = new FlexibleTransitParams().setRequiredCapacity("one");
+		assertThatThrownBy(() -> params.getRequiredCapacity(new IntegerLoadType("passengers")))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("requiredCapacity").hasMessageContaining("one");
+	}
+
 	@Test
 	void absentByDefault_soAModeIsOrdinaryDrt() {
 		assertThat(new DrtWithExtensionsConfigGroup().getFlexibleTransitParams()).isEmpty();
@@ -63,7 +71,8 @@ class FlexibleTransitParamsTest {
 				.setStopFlexibility(StopFlexibility.none)
 				.setLineServiceLeadTime(600)
 				.setEnforceMaxWait(false)
-				.setLimitTravelTime(true));
+				.setLimitTravelTime(true)
+				.setChainPlanningHorizon(7200));
 		String file = dir.resolve("config.xml").toString();
 		ConfigUtils.writeConfig(config, file);
 
@@ -74,6 +83,7 @@ class FlexibleTransitParamsTest {
 		assertThat(params.getLineServiceLeadTime()).isEqualTo(600);
 		assertThat(params.isEnforceMaxWait()).isFalse();
 		assertThat(params.isLimitTravelTime()).isTrue();
+		assertThat(params.getChainPlanningHorizon()).isEqualTo(7200);
 	}
 
 	@Test
@@ -82,6 +92,18 @@ class FlexibleTransitParamsTest {
 		assertThat(params.getLineServiceLeadTime()).isEqualTo(FlexibleTransitParams.DEFAULT_LINE_SERVICE_LEAD_TIME);
 		assertThat(params.isEnforceMaxWait()).isTrue();
 		assertThat(params.isLimitTravelTime()).isFalse();
+	}
+
+	/** The chain planning horizon is 0 (whole chain, default) or at least the lead time, so a due chain lies within it. */
+	@Test
+	void chainPlanningHorizon_zeroOrAtLeastTheLeadTime() {
+		assertThat(new FlexibleTransitParams().getChainPlanningHorizon()).isZero();
+		FlexibleTransitParams params = new FlexibleTransitParams().setStopFlexibility(StopFlexibility.none)
+				.setLineServiceLeadTime(1800);
+		params.setChainPlanningHorizon(1800).checkConsistency(config());
+		params.setChainPlanningHorizon(0).checkConsistency(config());
+		assertThatThrownBy(() -> params.setChainPlanningHorizon(1200).checkConsistency(config()))
+				.hasMessageContaining("chainPlanningHorizon");
 	}
 
 	@Test
