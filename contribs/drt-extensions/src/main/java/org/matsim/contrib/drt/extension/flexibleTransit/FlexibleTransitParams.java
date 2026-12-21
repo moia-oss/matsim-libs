@@ -65,6 +65,13 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 	private double lineServiceLeadTime = DEFAULT_LINE_SERVICE_LEAD_TIME;
 
 	@Parameter
+	@Comment("Seconds ahead up to which the services of an assigned chain are planned in full. 0 (default): the whole chain at"
+		+ " once. Otherwise at least lineServiceLeadTime; the next service is planned by its first stop only and the rest"
+		+ " follows as it comes within the horizon, which keeps long chains cheap to insert into. Requests can only use planned"
+		+ " stops: the horizon should exceed the longest prebooking lead time plus the maximum wait and a long ride.")
+	private double chainPlanningHorizon = 0;
+
+	@Parameter
 	@Comment("If true, an insertion whose pickup is later than the latest start time of the request is infeasible."
 		+ " Transitional: to be replaced by the drt optimization constraints.")
 	private boolean enforceMaxWait = true;
@@ -95,6 +102,10 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 		if (lineServiceLeadTime < 0) {
 			throw new IllegalArgumentException(SET_NAME + ": lineServiceLeadTime must not be negative, is " + lineServiceLeadTime);
 		}
+		if (chainPlanningHorizon != 0 && chainPlanningHorizon < lineServiceLeadTime) {
+			throw new IllegalArgumentException(SET_NAME + ": chainPlanningHorizon must be 0 or at least lineServiceLeadTime ("
+				+ lineServiceLeadTime + "), is " + chainPlanningHorizon);
+		}
 	}
 
 	public StopFlexibility getStopFlexibility() {
@@ -112,6 +123,15 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 
 	public FlexibleTransitParams setLineServiceLeadTime(double lineServiceLeadTime) {
 		this.lineServiceLeadTime = lineServiceLeadTime;
+		return this;
+	}
+
+	public double getChainPlanningHorizon() {
+		return chainPlanningHorizon;
+	}
+
+	public FlexibleTransitParams setChainPlanningHorizon(double chainPlanningHorizon) {
+		this.chainPlanningHorizon = chainPlanningHorizon;
 		return this;
 	}
 

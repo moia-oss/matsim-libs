@@ -20,6 +20,7 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -129,6 +130,23 @@ class StopMergeTest {
 				false)).isEqualTo(InsertionCostCalculator.INFEASIBLE_SOLUTION_COST);
 	}
 
+	/**
+	 * A vehicle whose chain is planned in part: a dropoff behind its last planned stop (the marker) is refused, a dropoff into
+	 * the marker is not. Without pending services the same dropoff is fine. The segment filter allows all here (with
+	 * {@code none} it would refuse the dropoff without a stop anyway).
+	 */
+	@Test
+	void calculator_dropoffBehindTheMarkerOfAChainPlannedInPart_isInfeasible() {
+		VehicleEntry markerElsewhere = entry(new DefaultDrtStopTask(900, 1100, stopLink),
+				new DefaultDrtStopTask(1200, 1260, stopLink));
+		assertThat(cost(markerElsewhere, true, true)).isEqualTo(InsertionCostCalculator.INFEASIBLE_SOLUTION_COST);
+		assertThat(cost(markerElsewhere, true, false, allowAll())).isEqualTo(42.);
+
+		VehicleEntry markerAtDestination = entry(new DefaultDrtStopTask(900, 1100, stopLink),
+				new DefaultDrtStopTask(1200, 1260, otherLink));
+		assertThat(cost(markerAtDestination, true, true)).isEqualTo(42.);
+	}
+
 	// ---------------------------------------------------------------------------------------------------------------
 
 	private boolean merges(VehicleEntry entry, int pickupIndex) {
@@ -141,6 +159,20 @@ class StopMergeTest {
 	}
 
 	private double cost(VehicleEntry entry, boolean activeLineService) {
+		return cost(entry, activeLineService, false, null);
+	}
+
+	private double cost(VehicleEntry entry, boolean activeLineService, boolean pendingServices) {
+		return cost(entry, activeLineService, pendingServices, allowAll());
+	}
+
+	private static SegmentFilter allowAll() {
+		SegmentFilter allowAll = mock(SegmentFilter.class);
+		when(allowAll.allows(any(), any(), any())).thenReturn(true);
+		return allowAll;
+	}
+
+	private double cost(VehicleEntry entry, boolean activeLineService, boolean pendingServices, SegmentFilter filter) {
 		Waypoint.Pickup pu = new Waypoint.Pickup(request);
 		Waypoint.Dropoff dof = new Waypoint.Dropoff(request);
 		InsertionPoint pickup = new InsertionPoint(0, entry.start, pu, entry.getWaypoint(1));
@@ -151,10 +183,13 @@ class StopMergeTest {
 		Queue<LineService> services = new LinkedList<>(List.of(mock(LineService.class)));
 		Id<DvrpVehicle> vehicleId = entry.vehicle.getId();
 		when(manager.getActiveLineServiceVehicles()).thenReturn(activeLineService ? Map.of(vehicleId, services) : Map.of());
+		when(manager.hasPendingServices(vehicleId)).thenReturn(pendingServices);
 		InsertionCostCalculator delegate = (r, i, d) -> 42.;
 
-		LineServiceInsertionCostCalculator calculator = new LineServiceInsertionCostCalculator(manager, delegate,
-				FlexibleTransitParams.StopFlexibility.none, new TransitScheduleFactoryImpl().createTransitSchedule());
+		LineServiceInsertionCostCalculator calculator = filter != null ?
+				new LineServiceInsertionCostCalculator(manager, delegate, filter) :
+				new LineServiceInsertionCostCalculator(manager, delegate, FlexibleTransitParams.StopFlexibility.none,
+						new TransitScheduleFactoryImpl().createTransitSchedule());
 		return calculator.calculate(request, insertion, null);
 	}
 
