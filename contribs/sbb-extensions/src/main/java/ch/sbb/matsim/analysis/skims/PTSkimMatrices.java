@@ -362,7 +362,7 @@ public class PTSkimMatrices {
                     double accessTime = origin.accessTimes().get(stop.getId());
                     accessStops.add(new InitialStop(stop, accessTime * walkCostPerSecond, accessTime, accessTime * walkSpeed, TransportMode.walk));
                 }
-                RaptorRangeTree rangeTree = this.raptor.calcTreeRange(accessStops, departureTimes, this.parameters, null);
+                RaptorRangeTree rangeTree = this.raptor.calcTreeRangeFromAccessStops(accessStops, departureTimes, this.parameters, null);
                 for (int w = 0; w < this.timeWindows.size(); w++) {
                     TimeWindow window = this.timeWindows.get(w);
                     double[] times = timesPerWindow.get(w);
@@ -386,14 +386,14 @@ public class PTSkimMatrices {
         private List<ODConnection> buildODConnections(RaptorRangeTree rangeTree, int[] departureIndices, Map<Id<TransitStopFacility>, Double> accessTimes,
                 Map<TransitStopFacility, Double> egressTimes) {
             List<ODConnection> connections = new ArrayList<>();
-            int[] lastArrival = new int[egressTimes.size()];
-            Arrays.fill(lastArrival, -1);
+            int[] lastConnection = new int[egressTimes.size()];
+            Arrays.fill(lastConnection, -1);
             for (int departureIndex : departureIndices) {
                 int e = 0;
                 for (Map.Entry<TransitStopFacility, Double> egressEntry : egressTimes.entrySet()) {
-                    int arrival = rangeTree.getArrivalIndex(egressEntry.getKey(), departureIndex);
-                    if (arrival >= 0 && arrival != lastArrival[e]) {
-                        lastArrival[e] = arrival;
+                    int connection = rangeTree.getConnectionId(egressEntry.getKey(), departureIndex);
+                    if (connection >= 0 && connection != lastConnection[e]) {
+                        lastConnection[e] = connection;
                         TravelInfo info = rangeTree.getTravelInfo(egressEntry.getKey(), departureIndex);
                         if (!info.isWalkOnly) {
                             Double accessTime = accessTimes.get(info.departureStop);
