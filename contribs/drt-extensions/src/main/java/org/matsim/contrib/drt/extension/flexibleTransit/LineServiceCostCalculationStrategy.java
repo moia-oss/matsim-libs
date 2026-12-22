@@ -33,7 +33,8 @@ import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
 /**
  * Insertion cost of a request for a flexible transit mode: waiting and arrival of the new request, counted from its departure at
  * the door (so that walks to and from its stops count for all its stop variants alike), plus the added delay of the
- * passengers planned behind the insertion point: later boarding of waiting pickups and later arrival of alighting passengers,
+ * passengers planned behind the insertion point and the vehicle's added operation time (weighted,
+ * {@link FlexibleTransitParams#getVehicleTimeLossWeight()}): later boarding of waiting pickups and later arrival of alighting passengers,
  * also of those on board, less what the stays and the compressible waits of the stops before absorb. Rejects insertions where boarding at a mandatory stop would end after
  * its latest departure (the vehicle waits for the passenger), where the pickup is later than the latest start time (only with
  * {@code enforceMaxWait}) or where the arrival or the ride duration exceeds the request's limits (only with
@@ -44,12 +45,20 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 	private final PassengerStopDurationProvider stopDurationProvider;
 	private final boolean enforceMaxWait;
 	private final boolean limitTravelTime;
+	private final double vehicleTimeLossWeight;
 
 	public LineServiceCostCalculationStrategy(PassengerStopDurationProvider stopDurationProvider, boolean enforceMaxWait,
 											  boolean limitTravelTime) {
+		this(stopDurationProvider, enforceMaxWait, limitTravelTime, 1);
+	}
+
+	/** @param vehicleTimeLossWeight see {@link FlexibleTransitParams#getVehicleTimeLossWeight()} */
+	public LineServiceCostCalculationStrategy(PassengerStopDurationProvider stopDurationProvider, boolean enforceMaxWait,
+											  boolean limitTravelTime, double vehicleTimeLossWeight) {
 		this.stopDurationProvider = stopDurationProvider;
 		this.enforceMaxWait = enforceMaxWait;
 		this.limitTravelTime = limitTravelTime;
+		this.vehicleTimeLossWeight = vehicleTimeLossWeight;
 	}
 
 	@Override
@@ -87,7 +96,8 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 			return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
 		}
 
-		cost += detourTimeInfo.getTotalTimeLoss();
+		// the vehicle's added operation time, a stand-in for its added km (FlexibleTransitParams#getVehicleTimeLossWeight)
+		cost += vehicleTimeLossWeight * detourTimeInfo.getTotalTimeLoss();
 
 
 		int pickupIdx = insertion.pickup.index;

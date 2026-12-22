@@ -157,6 +157,17 @@ class LineServiceCostCalculationStrategyTest {
 		assertThat(with - without).isEqualTo(90);
 	}
 
+	/** The vehicle's added time counts with its weight: weight 3 adds twice the time loss more than the default weight 1. */
+	@Test
+	void theVehicleTimeLossCountsWithItsWeight() {
+		DetourTimeInfo detour = detour(40, 20);
+		RequestVariant variant = variant(0, 0);
+		double byDefault = cost(variant, detour, 1);
+		assertThat(cost(variant, detour, 3) - byDefault).isEqualTo(2 * 60);
+		assertThat(cost(variant, detour, 0) - byDefault).isEqualTo(-60);
+		assertThat(cost(variant, detour)).isEqualTo(byDefault); // the three-argument constructor keeps weight 1
+	}
+
 	private static DetourTimeInfo detour(double pickupTimeLoss, double dropoffTimeLoss) {
 		return new DetourTimeInfo(new PickupDetourInfo(1500, 1500, pickupTimeLoss),
 				new DropoffDetourInfo(1800, 1800, dropoffTimeLoss));
@@ -219,12 +230,19 @@ class LineServiceCostCalculationStrategyTest {
 	}
 
 	private static double cost(RequestVariant variant, DetourTimeInfo detour) {
+		return cost(variant, detour, null);
+	}
+
+	/** @param weight the vehicle time loss weight, null: the three-argument constructor */
+	private static double cost(RequestVariant variant, DetourTimeInfo detour, Integer weight) {
 		Waypoint.Start start = new Waypoint.Start(new DrtStayTask(0, 1000, link), link, 0, null);
 		VehicleEntry entry = new VehicleEntry(mock(DvrpVehicle.class), start, ImmutableList.of(), new double[2], List.of(), 0);
 		InsertionPoint pickup = new InsertionPoint(0, start, mock(Waypoint.class), mock(Waypoint.class));
 		InsertionPoint dropoff = new InsertionPoint(0, mock(Waypoint.class), mock(Waypoint.class), mock(Waypoint.class));
 		Insertion insertion = new Insertion(variant, entry, pickup, dropoff, null);
-		return new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), false, false)
-				.calcCost(variant.request(), insertion, detour);
+		LineServiceCostCalculationStrategy strategy = weight == null
+				? new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), false, false)
+				: new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), false, false, weight);
+		return strategy.calcCost(variant.request(), insertion, detour);
 	}
 }
