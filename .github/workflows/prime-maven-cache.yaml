@@ -1,5 +1,8 @@
 name: prime-maven-cache
 
+permissions:
+  contents: read
+
 # Resolves all Maven dependencies once and saves them as a single, complete cache.
 # The verify-push matrix (~50 jobs) only restores this cache, so a pom change (e.g. a dependabot bump)
 # downloads from Maven Central once instead of once per job, which avoids 429 throttling.
@@ -42,10 +45,10 @@ jobs:
 
     steps:
       - name: Checkout git repo
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           java-version: 25
           distribution: 'zulu'
@@ -60,7 +63,7 @@ jobs:
       - name: Restore Maven repository
         id: restore
         if: ${{ !inputs.cold-cache }}
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
           key: ${{ steps.key.outputs.key }}
@@ -83,7 +86,7 @@ jobs:
 
       - name: Save Maven repository
         if: ${{ steps.restore.outputs.cache-hit != 'true' && !inputs.cold-cache }}
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
           key: ${{ steps.key.outputs.key }}
