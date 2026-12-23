@@ -85,6 +85,12 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 	private boolean limitTravelTime = false;
 
 	@Parameter
+	@Comment("Weight of the vehicle's added operation time (detour drive and stop time of an insertion) in the insertion cost,"
+		+ " next to the passengers' times. 1 (default) counts a second of vehicle time like a second of passenger time; higher"
+		+ " values prefer insertions with less detour, so fewer vehicle-km, at the cost of passenger time. Must not be negative.")
+	private double vehicleTimeLossWeight = 1;
+
+	@Parameter
 	@Comment("Capacity a vehicle needs to run a line service, in the load format of the mode (e.g. \"1\" or \"passengers=1\")."
 		+ " Optional; without it, any vehicle may run a line service.")
 	private String requiredCapacity;
@@ -101,6 +107,9 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 		}
 		if (lineServiceLeadTime < 0) {
 			throw new IllegalArgumentException(SET_NAME + ": lineServiceLeadTime must not be negative, is " + lineServiceLeadTime);
+		}
+		if (vehicleTimeLossWeight < 0) {
+			throw new IllegalArgumentException(SET_NAME + ": vehicleTimeLossWeight must not be negative, is " + vehicleTimeLossWeight);
 		}
 		if (chainPlanningHorizon != 0 && chainPlanningHorizon < lineServiceLeadTime) {
 			throw new IllegalArgumentException(SET_NAME + ": chainPlanningHorizon must be 0 or at least lineServiceLeadTime ("
@@ -150,6 +159,15 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 
 	public FlexibleTransitParams setLimitTravelTime(boolean limitTravelTime) {
 		this.limitTravelTime = limitTravelTime;
+		return this;
+	}
+
+	public double getVehicleTimeLossWeight() {
+		return vehicleTimeLossWeight;
+	}
+
+	public FlexibleTransitParams setVehicleTimeLossWeight(double vehicleTimeLossWeight) {
+		this.vehicleTimeLossWeight = vehicleTimeLossWeight;
 		return this;
 	}
 

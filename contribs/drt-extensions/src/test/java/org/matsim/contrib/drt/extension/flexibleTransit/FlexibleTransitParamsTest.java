@@ -106,6 +106,17 @@ class FlexibleTransitParamsTest {
 				.hasMessageContaining("chainPlanningHorizon");
 	}
 
+	/** The vehicle time loss weight is 1 by default (as before the parameter) and must not be negative. */
+	@Test
+	void vehicleTimeLossWeight_oneByDefaultAndNotNegative() {
+		assertThat(new FlexibleTransitParams().getVehicleTimeLossWeight()).isEqualTo(1);
+		FlexibleTransitParams params = new FlexibleTransitParams().setStopFlexibility(StopFlexibility.none);
+		params.setVehicleTimeLossWeight(0).checkConsistency(config());
+		params.setVehicleTimeLossWeight(4).checkConsistency(config());
+		assertThatThrownBy(() -> params.setVehicleTimeLossWeight(-1).checkConsistency(config()))
+				.hasMessageContaining("vehicleTimeLossWeight");
+	}
+
 	@Test
 	void stopFlexibilityIsRequired() {
 		FlexibleTransitParams params = new FlexibleTransitParams();
