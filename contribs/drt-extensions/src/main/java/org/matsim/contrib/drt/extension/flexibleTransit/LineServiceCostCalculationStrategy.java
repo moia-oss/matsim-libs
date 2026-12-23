@@ -31,10 +31,11 @@ import org.matsim.contrib.drt.passenger.DrtRequest;
 import org.matsim.contrib.drt.stops.PassengerStopDurationProvider;
 
 /**
- * Insertion cost of a request for a flexible transit mode: waiting and arrival of the new request, counted from its departure at
- * the door (so that walks to and from its stops count for all its stop variants alike), plus the added delay of the
- * passengers planned behind the insertion point and the vehicle's added operation time (weighted,
- * {@link FlexibleTransitParams#getVehicleTimeLossWeight()}): later boarding of waiting pickups and later arrival of alighting passengers,
+ * Insertion cost of a request for a flexible transit mode: the door-to-door time of the new request, counted from its departure
+ * at the door (so that walks to and from its stops count for all its stop variants alike), plus the added delay of the
+ * passengers planned behind the insertion point (both weighted, {@link FlexibleTransitParams#getPassengerTimeWeight()}), plus
+ * the vehicle's added operation time (weighted, {@link FlexibleTransitParams#getVehicleTimeLossWeight()}). The added delay is
+ * the later boarding of waiting pickups and the later arrival of alighting passengers,
  * also of those on board, less what the stays and the compressible waits of the stops before absorb. Rejects insertions where boarding at a mandatory stop would end after
  * its latest departure (the vehicle waits for the passenger), where the pickup is later than the latest start time (only with
  * {@code enforceMaxWait}) or where the arrival or the ride duration exceeds the request's limits (only with
@@ -46,6 +47,7 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 	private final boolean enforceMaxWait;
 	private final boolean limitTravelTime;
 	private final double vehicleTimeLossWeight;
+	private final double passengerTimeWeight;
 
 	public LineServiceCostCalculationStrategy(PassengerStopDurationProvider stopDurationProvider, boolean enforceMaxWait,
 											  boolean limitTravelTime) {
@@ -55,10 +57,20 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 	/** @param vehicleTimeLossWeight see {@link FlexibleTransitParams#getVehicleTimeLossWeight()} */
 	public LineServiceCostCalculationStrategy(PassengerStopDurationProvider stopDurationProvider, boolean enforceMaxWait,
 											  boolean limitTravelTime, double vehicleTimeLossWeight) {
+		this(stopDurationProvider, enforceMaxWait, limitTravelTime, vehicleTimeLossWeight, 1);
+	}
+
+	/**
+	 * @param vehicleTimeLossWeight see {@link FlexibleTransitParams#getVehicleTimeLossWeight()}
+	 * @param passengerTimeWeight see {@link FlexibleTransitParams#getPassengerTimeWeight()}
+	 */
+	public LineServiceCostCalculationStrategy(PassengerStopDurationProvider stopDurationProvider, boolean enforceMaxWait,
+											  boolean limitTravelTime, double vehicleTimeLossWeight, double passengerTimeWeight) {
 		this.stopDurationProvider = stopDurationProvider;
 		this.enforceMaxWait = enforceMaxWait;
 		this.limitTravelTime = limitTravelTime;
 		this.vehicleTimeLossWeight = vehicleTimeLossWeight;
+		this.passengerTimeWeight = passengerTimeWeight;
 	}
 
 	@Override
@@ -73,15 +85,15 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 			return InsertionCostCalculator.INFEASIBLE_SOLUTION_COST;
 		}
 
-		double cost = 0;
+		double passengerCost = 0;
 
-		// wait and arrival of the new request, both counted from its departure at the door, the same for all its stop
-		// variants (the variant's earliest start is that departure plus the walk to its pickup stop): a farther stop must
-		// not look cheaper because the passenger reaches it later; the walks are part of the trip
+		// door-to-door time of the new request, counted from its departure at the door, the same for all its stop variants
+		// (the variant's earliest start is that departure plus the walk to its pickup stop): a farther stop must not look
+		// cheaper because the passenger reaches it later; the walks are part of the trip. The wait lies within it and counts
+		// once (it was counted a second time on its own before, which pulled the vehicle towards early pickups)
 		RequestVariant variant = insertion.getVariant();
 		double departureAtDoor = request.getEarliestStartTime() - variant.accessWalkDuration();
-		cost += detourTimeInfo.pickupDetourInfo.requestPickupTime - departureAtDoor;
-		cost += detourTimeInfo.dropoffDetourInfo.requestDropoffTime + variant.egressWalkDuration() - departureAtDoor;
+		passengerCost += detourTimeInfo.dropoffDetourInfo.requestDropoffTime + variant.egressWalkDuration() - departureAtDoor;
 
 
 		if (detourTimeInfo.pickupDetourInfo.requestPickupTime > request.getLatestStartTime() && enforceMaxWait) {
@@ -97,7 +109,7 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 		}
 
 		// the vehicle's added operation time, a stand-in for its added km (FlexibleTransitParams#getVehicleTimeLossWeight)
-		cost += vehicleTimeLossWeight * detourTimeInfo.getTotalTimeLoss();
+		double vehicleCost = vehicleTimeLossWeight * detourTimeInfo.getTotalTimeLoss();
 
 
 		int pickupIdx = insertion.pickup.index;
@@ -125,14 +137,14 @@ class LineServiceCostCalculationStrategy implements CostCalculationStrategy {
 				double currentLateness = (stop.getArrivalTime() + stopDuration) - pus.getEarliestStartTime();
 				double currentTardiness = Math.max(0, currentLateness);
 				double afterInsertionTardiness = Math.max(0, currentLateness + delay);
-				cost += (afterInsertionTardiness - currentTardiness);
+				passengerCost += (afterInsertionTardiness - currentTardiness);
 			}
-			cost += delay * stop.getTask().getDropoffRequests().size();
+			passengerCost += delay * stop.getTask().getDropoffRequests().size();
 			// a stop that waits (e.g. for its timetable departure) departs on time if it begins up to that much later
 			delay = Math.max(delay - vehicleEntry.getCompressibleStopDuration(s), 0);
 		}
 
-		return cost;
+		return vehicleCost + passengerTimeWeight * passengerCost;
 	}
 
 	/** The mandatory stop task the pickup is merged into (same link, the waypoint before it), or null. */

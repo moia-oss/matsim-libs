@@ -118,6 +118,15 @@ class FlexibleTransitParamsTest {
 	}
 
 	@Test
+	void passengerTimeWeight_oneByDefaultAndNotNegative() {
+		assertThat(new FlexibleTransitParams().getPassengerTimeWeight()).isEqualTo(1);
+		FlexibleTransitParams params = new FlexibleTransitParams().setStopFlexibility(StopFlexibility.none);
+		params.setPassengerTimeWeight(0).checkConsistency(config());
+		assertThatThrownBy(() -> params.setPassengerTimeWeight(-1).checkConsistency(config()))
+				.hasMessageContaining("passengerTimeWeight");
+	}
+
+	@Test
 	void stopFlexibilityIsRequired() {
 		FlexibleTransitParams params = new FlexibleTransitParams();
 		assertThatThrownBy(() -> params.checkConsistency(config())).hasMessageContaining("stopFlexibility");

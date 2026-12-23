@@ -141,7 +141,8 @@ class LineServiceQSimModule extends AbstractDvrpModeQSimModule {
 
 		bindModal(CostCalculationStrategy.class).toProvider(modalProvider(
 				getter -> new LineServiceCostCalculationStrategy(getter.getModal(PassengerStopDurationProvider.class), flexParams.isEnforceMaxWait(),
-						flexParams.isLimitTravelTime(), flexParams.getVehicleTimeLossWeight())));
+						flexParams.isLimitTravelTime(), flexParams.getVehicleTimeLossWeight(),
+						flexParams.getPassengerTimeWeight())));
 
 		// as in drt, but mandatory stops take their earliest departure from the new begin time when shifted; the vehicle
 		// entries use the same rule to tell how much of a waiting stop is slack

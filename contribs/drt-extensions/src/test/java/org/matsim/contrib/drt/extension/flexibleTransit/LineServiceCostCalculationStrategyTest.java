@@ -49,8 +49,8 @@ import org.matsim.contrib.dvrp.optimizer.Request;
 import com.google.common.collect.ImmutableList;
 
 /**
- * {@link LineServiceCostCalculationStrategy}: the new request's wait and arrival count from its departure at the door, the same
- * for all its stop variants; the passengers planned behind the insertion count by their added delay, less the stays before.
+ * {@link LineServiceCostCalculationStrategy}: the new request counts with its door-to-door time (from its departure at the door,
+ * the same for all its stop variants); the passengers planned behind the insertion count by their added delay, less the stays before.
  */
 class LineServiceCostCalculationStrategyTest {
 
@@ -72,9 +72,37 @@ class LineServiceCostCalculationStrategyTest {
 		double near = cost(variant(60, 60), sameVehicleTimes);
 		double far = cost(variant(360, 260), sameVehicleTimes);
 
-		assertThat(near).isEqualTo((1500 - DOOR) + (1800 + 60 - DOOR));
-		assertThat(far).isEqualTo((1500 - DOOR) + (1800 + 260 - DOOR));
+		assertThat(near).isEqualTo(1800 + 60 - DOOR);
+		assertThat(far).isEqualTo(1800 + 260 - DOOR);
 		assertThat(far - near).isEqualTo(200);
+	}
+
+	/**
+	 * Counter-check: two insertions bring the passenger to the same arrival (1800 s), one picks up at 1200 s, the other at
+	 * 1500 s (shorter ride). Before, the wait counted a second time next to the arrival, so the later pickup cost 300 s more
+	 * and pulled the vehicle towards early pickups. The new request now counts with its door-to-door time only.
+	 */
+	@Test
+	void theWaitOfTheNewRequestCountsOnlyOnceInItsDoorToDoorTime() {
+		DetourTimeInfo early = new DetourTimeInfo(new PickupDetourInfo(1200, 1200, 0), new DropoffDetourInfo(1800, 1800, 0));
+		DetourTimeInfo late = new DetourTimeInfo(new PickupDetourInfo(1500, 1500, 0), new DropoffDetourInfo(1800, 1800, 0));
+
+		assertThat(cost(variant(60, 0), late)).isEqualTo(cost(variant(60, 0), early));
+		assertThat(cost(variant(60, 0), late)).isEqualTo(1800 - DOOR);
+	}
+
+	/**
+	 * With passenger time weight 0 only the vehicle's added time counts, as in drt's default insertion cost; weight 2 counts
+	 * the new request's door-to-door time and the delays of the others twice.
+	 */
+	@Test
+	void thePassengerTimesCountWithTheirWeight() {
+		DetourTimeInfo detour = detour(40, 20);
+		RequestVariant variant = variant(0, 0);
+
+		assertThat(cost(variant, detour, 1, 0)).isEqualTo(60); // vehicle time loss only
+		assertThat(cost(variant, detour, 1, 2)).isEqualTo(2 * (1800 - DOOR) + 60);
+		assertThat(cost(variant, detour, 1, 1)).isEqualTo(cost(variant, detour, 1)); // the four-argument constructor keeps weight 1
 	}
 
 	/** Without stop candidates (no walks), the cost is the same as before: from the request's earliest start. */
@@ -82,7 +110,7 @@ class LineServiceCostCalculationStrategyTest {
 	void withoutWalksTheCostCountsFromTheEarliestStart() {
 		DetourTimeInfo detour = new DetourTimeInfo(new PickupDetourInfo(1500, 1500, 0), new DropoffDetourInfo(1800, 1800, 0));
 
-		assertThat(cost(variant(0, 0), detour)).isEqualTo((1500 - DOOR) + (1800 - DOOR));
+		assertThat(cost(variant(0, 0), detour)).isEqualTo(1800 - DOOR);
 	}
 
 	/**
@@ -231,6 +259,16 @@ class LineServiceCostCalculationStrategyTest {
 
 	private static double cost(RequestVariant variant, DetourTimeInfo detour) {
 		return cost(variant, detour, null);
+	}
+
+	private static double cost(RequestVariant variant, DetourTimeInfo detour, double vehicleWeight, double passengerWeight) {
+		Waypoint.Start start = new Waypoint.Start(new DrtStayTask(0, 1000, link), link, 0, null);
+		VehicleEntry entry = new VehicleEntry(mock(DvrpVehicle.class), start, ImmutableList.of(), new double[2], List.of(), 0);
+		InsertionPoint pickup = new InsertionPoint(0, start, mock(Waypoint.class), mock(Waypoint.class));
+		InsertionPoint dropoff = new InsertionPoint(0, mock(Waypoint.class), mock(Waypoint.class), mock(Waypoint.class));
+		Insertion insertion = new Insertion(variant, entry, pickup, dropoff, null);
+		return new LineServiceCostCalculationStrategy(StaticPassengerStopDurationProvider.of(60, 0), false, false, vehicleWeight,
+				passengerWeight).calcCost(variant.request(), insertion, detour);
 	}
 
 	/** @param weight the vehicle time loss weight, null: the three-argument constructor */
