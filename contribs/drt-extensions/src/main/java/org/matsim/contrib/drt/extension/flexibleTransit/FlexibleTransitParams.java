@@ -91,6 +91,13 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 	private double vehicleTimeLossWeight = 1;
 
 	@Parameter
+	@Comment("Weight of the passengers' times in the insertion cost: the new request's door-to-door time and the added delay of"
+		+ " the passengers planned behind the insertion. 1 (default) counts them like the vehicle's added time; 0 counts only the"
+		+ " vehicle's added time, as drt's default insertion cost does. Feasibility (mandatory stops, maximum wait) is checked"
+		+ " either way. Must not be negative.")
+	private double passengerTimeWeight = 1;
+
+	@Parameter
 	@Comment("Capacity a vehicle needs to run a line service, in the load format of the mode (e.g. \"1\" or \"passengers=1\")."
 		+ " Optional; without it, any vehicle may run a line service.")
 	private String requiredCapacity;
@@ -110,6 +117,9 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 		}
 		if (vehicleTimeLossWeight < 0) {
 			throw new IllegalArgumentException(SET_NAME + ": vehicleTimeLossWeight must not be negative, is " + vehicleTimeLossWeight);
+		}
+		if (passengerTimeWeight < 0) {
+			throw new IllegalArgumentException(SET_NAME + ": passengerTimeWeight must not be negative, is " + passengerTimeWeight);
 		}
 		if (chainPlanningHorizon != 0 && chainPlanningHorizon < lineServiceLeadTime) {
 			throw new IllegalArgumentException(SET_NAME + ": chainPlanningHorizon must be 0 or at least lineServiceLeadTime ("
@@ -168,6 +178,15 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 
 	public FlexibleTransitParams setVehicleTimeLossWeight(double vehicleTimeLossWeight) {
 		this.vehicleTimeLossWeight = vehicleTimeLossWeight;
+		return this;
+	}
+
+	public double getPassengerTimeWeight() {
+		return passengerTimeWeight;
+	}
+
+	public FlexibleTransitParams setPassengerTimeWeight(double passengerTimeWeight) {
+		this.passengerTimeWeight = passengerTimeWeight;
 		return this;
 	}
 
