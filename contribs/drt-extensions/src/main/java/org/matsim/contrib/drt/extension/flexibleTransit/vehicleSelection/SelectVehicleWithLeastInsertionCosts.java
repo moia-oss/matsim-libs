@@ -35,8 +35,7 @@ import org.matsim.contrib.dvrp.schedule.CapacityChangeTask;
 import java.util.*;
 
 /**
- * Picks the vehicle and position for a line service chain: the vehicle free earliest, then the least additional drive
- * time ({@link #ORDER}). A position qualifies if the
+ * Picks the vehicle and position with the least additional drive time for a line service chain. A position qualifies if the
  * vehicle is in service for the whole chain, has the required capacity, carries no passengers there, lies between two departures
  * (not inside one), and has enough slack for the added time.
  */
@@ -53,23 +52,10 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 		this.requiredLoad = requiredLoad;
 	}
 
-	/** A feasible insertion and the time from which its vehicle is free for it (the end of what it does before). */
-	record Candidate(LineServiceInsertion insertion, double freeS) {
-	}
-
-	/**
-	 * The vehicle free earliest wins; among vehicles free at the same time, the least additional driving. The wait before
-	 * the line service is not a cost: it is counted from now for an idle vehicle but from the end of its last stop for a
-	 * busy one, which made a vehicle still on a run look cheaper than one standing idle.
-	 */
-	static final Comparator<Candidate> ORDER = Comparator.comparingDouble(Candidate::freeS)
-			.thenComparingDouble(c -> c.insertion().cost());
-
 	private static void validateInsertionInfoAndMemorize(VehicleEntry vehicleEntry,
 														 LineServiceInsertionTimeCalculator.LineServiceInsertionTimeInfo info,
 														 int i,
-														 double freeS,
-														 List<Candidate> candidates) {
+														 List<LineServiceInsertion> candidates) {
 		if (!info.isFeasible()) {
 			return;
 		}
@@ -78,12 +64,11 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 			return;
 		}
 
-		// cost: additional drive time; waiting before the start of the line service is not counted
-		candidates.add(new Candidate(new LineServiceInsertion(vehicleEntry, info.getAdditionalDriveTime(), i), freeS));
-	}
-
-	static Optional<LineServiceInsertion> best(List<Candidate> candidates) {
-		return candidates.stream().min(ORDER).map(Candidate::insertion);
+		candidates.add(new LineServiceInsertion(
+				vehicleEntry,
+				// cost: additional drive time; waiting before the start of the line service is not counted
+				info.getAdditionalTime(),
+				i));
 	}
 
 	@Override
@@ -95,7 +80,7 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 				ScheduleTimes.latestArrivalOffset(allChainedServices.getLast().getRoute(),
 						allChainedServices.getLast().getMandatoryStops().getLast());
 
-		List<Candidate> candidates = new ArrayList<>();
+		List<LineServiceInsertion> candidates = new ArrayList<>();
 
 		for (VehicleEntry vehicleEntry : vehicleEntries.values()) {
 
@@ -127,7 +112,6 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 							vehicleEntry,
 							info,
 							0,
-							vehicleEntry.start.time,
 							candidates);
 				}
 
@@ -142,7 +126,7 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 									vehicleEntry.stops.getFirst(),
 									allChainedServices);
 
-					validateInsertionInfoAndMemorize(vehicleEntry, info, 0, vehicleEntry.start.time, candidates);
+					validateInsertionInfoAndMemorize(vehicleEntry, info, 0, candidates);
 				}
 
 
@@ -172,14 +156,15 @@ public class SelectVehicleWithLeastInsertionCosts implements FlexibleTransitVehi
 										nextStop,
 										allChainedServices);
 
-						validateInsertionInfoAndMemorize(vehicleEntry, info, i, previousStop.getDepartureTime(), candidates);
+						validateInsertionInfoAndMemorize(vehicleEntry, info, i, candidates);
 					}
 
 				}
 			}
 		}
 
-		return best(candidates);
+		return candidates.stream()
+				.min(Comparator.comparingDouble(LineServiceInsertion::cost));
 	}
 
 	/**

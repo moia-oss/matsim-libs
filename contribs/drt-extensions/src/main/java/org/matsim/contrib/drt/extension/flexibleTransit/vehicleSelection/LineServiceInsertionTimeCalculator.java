@@ -213,12 +213,5 @@ public class LineServiceInsertionTimeCalculator {
 					+ returnTime
 					- originalTravelTime;
 		}
-
-		/**
-		 * Additional driving and service time, without the wait before the line service.
-		 */
-		public double getAdditionalDriveTime() {
-			return getAdditionalTime() - waitTime;
-		}
 	}
 }
