@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: rsync dtds
-        uses: burnett01/rsync-deployments@b8733f9f81fe2d9c29b756e57cd373429be7bae2 # v9
+        uses: burnett01/rsync-deployments@eea155aea7bed53cd41c724362db5d4bb0020653 # v10
         with:
           switches: -avz
           path: matsim/src/main/resources/dtd/
